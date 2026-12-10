@@ -1,0 +1,26 @@
+name = "ye-kontakt"
+main = "src/index.ts"
+compatibility_date = "2025-11-01"
+
+# Ще не розгорнуто: database_id з'явиться після `wrangler d1 create ye_kontakt`
+[[d1_databases]]
+binding = "DB"
+database_name = "ye_kontakt"
+database_id = "REPLACE_AFTER_d1_create"
+migrations_dir = "migrations"
+
+[[queues.producers]]
+binding = "SCAN_QUEUE"
+queue = "ye-kontakt-scan"
+
+[[queues.consumers]]
+queue = "ye-kontakt-scan"
+max_batch_size = 10        # ввічливо до чужих сайтів
+max_batch_timeout = 5
+max_retries = 3
+max_concurrency = 5
+
+[triggers]
+crons = ["17 1 * * *"]     # 03:17 за Києвом (UTC+2), поза піковими годинами
+
+# Секрети (не в git): wrangler secret put ADMIN_TOKEN / GOOGLE_PLACES_KEY

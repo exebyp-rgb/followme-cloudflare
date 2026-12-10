@@ -1,0 +1,77 @@
+import { CITIES, NICHES } from "./niches";
+import { handleBatch, type Env, type Job } from "./pipeline/jobs";
+import { rankNiches } from "./ranking";
+import type { Diagnosis } from "./types";
+
+const json = (data: unknown, status = 200) =>
+  new Response(JSON.stringify(data, null, 2), { status, headers: { "content-type": "application/json; charset=utf-8" } });
+
+function authorized(req: Request, env: Env): boolean {
+  const token = env.ADMIN_TOKEN;
+  if (!token) return false; // без токена адмінка закрита повністю
+  const got = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
+  if (got.length !== token.length) return false;
+  let diff = 0;
+  for (let i = 0; i < got.length; i++) diff |= got.charCodeAt(i) ^ token.charCodeAt(i);
+  return diff === 0;
+}
+
+const today = () => new Date().toISOString().slice(0, 10);
+
+export function discoverJobs(niches: string[], cities: string[], sources: Array<"osm" | "google">, day = today()): Job[] {
+  const jobs: Job[] = [];
+  for (const source of sources) for (const niche of niches) for (const city of cities) jobs.push({ type: "discover", source, niche, city, day });
+  return jobs;
+}
+
+async function enqueue(env: Env, jobs: Job[]): Promise<void> {
+  for (let i = 0; i < jobs.length; i += 100) await env.SCAN_QUEUE.sendBatch(jobs.slice(i, i + 100).map((body) => ({ body })));
+}
+
+export default {
+  async fetch(req: Request, env: Env): Promise<Response> {
+    const url = new URL(req.url);
+    if (url.pathname === "/health") return json({ ok: true, service: "ye-kontakt" });
+    if (!url.pathname.startsWith("/admin/")) return json({ error: "not found" }, 404);
+    if (!authorized(req, env)) return json({ error: "unauthorized" }, 401);
+
+    if (url.pathname === "/admin/scan" && req.method === "POST") {
+      const b = (await req.json().catch(() => ({}))) as { niches?: string[]; cities?: string[]; sources?: Array<"osm" | "google"> };
+      const niches = b.niches?.length ? b.niches.filter((n) => NICHES.some((x) => x.code === n)) : NICHES.map((n) => n.code);
+      const cities = b.cities?.length ? b.cities : CITIES;
+      const sources = b.sources?.length ? b.sources : env.GOOGLE_PLACES_KEY ? ["osm", "google"] as const : ["osm"] as const;
+      const jobs = discoverJobs(niches, cities, [...sources]);
+      await enqueue(env, jobs);
+      return json({ queued: jobs.length });
+    }
+
+    if (url.pathname === "/admin/niches") {
+      const { results } = await env.DB.prepare(
+        "SELECT b.niche, d.business_id, d.problems, d.contacts, d.outdated_score, d.competitor_present, d.reachable, d.offer FROM diagnoses d JOIN businesses b ON b.id = d.business_id",
+      ).all<Record<string, any>>();
+      const rows = results.map((r) => ({
+        niche: r.niche as string,
+        d: {
+          businessId: r.business_id, problems: JSON.parse(r.problems), contacts: JSON.parse(r.contacts),
+          outdatedScore: r.outdated_score, competitorPresent: !!r.competitor_present, reachable: !!r.reachable, offer: r.offer,
+        } as Diagnosis,
+      }));
+      return json(rankNiches(rows));
+    }
+
+    if (url.pathname === "/admin/errors") {
+      const { results } = await env.DB.prepare("SELECT * FROM errors WHERE final = 1 ORDER BY id DESC LIMIT 200").all();
+      return json(results);
+    }
+    return json({ error: "not found" }, 404);
+  },
+
+  /** Щоночі: OSM для всіх ніш×міст (ідемпотентно — повтор у той самий день пропускається). */
+  async scheduled(_e: ScheduledController, env: Env): Promise<void> {
+    await enqueue(env, discoverJobs(NICHES.map((n) => n.code), CITIES, env.GOOGLE_PLACES_KEY ? ["osm", "google"] : ["osm"]));
+  },
+
+  async queue(batch: MessageBatch<Job>, env: Env): Promise<void> {
+    await handleBatch(batch, env);
+  },
+} satisfies ExportedHandler<Env, Job>;
