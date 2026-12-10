@@ -1,6 +1,7 @@
 import { CITIES, NICHES } from "./niches";
 import { handleBatch, type Env, type Job } from "./pipeline/jobs";
 import { dedupeKey, nicheReport } from "./ranking";
+import { recordError } from "./db";
 import type { Diagnosis } from "./types";
 
 const json = (data: unknown, status = 200) =>
@@ -75,6 +76,14 @@ export default {
   },
 
   async queue(batch: MessageBatch<Job>, env: Env): Promise<void> {
+    if (batch.queue === "ye-kontakt-dlq") {
+      // Dead-letter: фіксуємо назавжди, щоб нічого не зникло після закінчення зберігання черги.
+      for (const m of batch.messages) {
+        const ok = await recordError(env.DB, "dlq", JSON.stringify(m.body).slice(0, 500), m.attempts, "dead-lettered after max_retries", true);
+        if (ok) m.ack(); else m.retry({ delaySeconds: 600 });
+      }
+      return;
+    }
     await handleBatch(batch, env);
   },
 } satisfies ExportedHandler<Env, Job>;

@@ -61,9 +61,10 @@ export async function diagnosedWithin(db: D1Database, id: string, days: number):
 export async function claimRun(db: D1Database, id: string): Promise<boolean> {
   const r = await db.prepare("INSERT OR IGNORE INTO scan_runs (id, status) VALUES (?, 'running')").bind(id).run();
   if ((r.meta.changes ?? 0) > 0) return false;
-  // Повтор дозволено, якщо попередній упав або «завис» (воркер убили посеред роботи) > 30 хв.
+  // Черга пошуку має max_concurrency=1: рядок 'running' може лишити лише вбитий воркер →
+  // одразу перехоплюємо. Пропускаємо тільки завершені ('done').
   const retry = await db.prepare(`UPDATE scan_runs SET status = 'running', claimed_at = datetime('now')
-    WHERE id = ? AND (status = 'failed' OR (status = 'running' AND claimed_at < datetime('now', '-30 minutes')))`).bind(id).run();
+    WHERE id = ? AND status != 'done'`).bind(id).run();
   return (retry.meta.changes ?? 0) === 0;
 }
 

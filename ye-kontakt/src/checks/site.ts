@@ -69,10 +69,17 @@ export async function fetchSiteChecked(url: string, fetchImpl: typeof fetch = fe
 
 async function checkHttpRedirect(host: string, fetchImpl: typeof fetch): Promise<boolean | null> {
   try {
-    const res = await fetchImpl(`http://${host}/`, { redirect: "manual", signal: AbortSignal.timeout(8000), headers: { "user-agent": BOT_UA } });
-    res.body?.cancel().catch(() => {});
-    if (res.status >= 300 && res.status < 400) return /^https:\/\//i.test(res.headers.get("location") ?? "");
-    return false;
+    let url = `http://${host}/`;
+    for (let hop = 0; hop < 4; hop++) {
+      const res = await fetchImpl(url, { redirect: "manual", signal: AbortSignal.timeout(8000), headers: { "user-agent": BOT_UA } });
+      res.body?.cancel().catch(() => {});
+      if (res.status < 300 || res.status >= 400) return false; // віддає сторінку по http
+      const loc = res.headers.get("location");
+      if (!loc) return false;
+      url = new URL(loc, url).toString();
+      if (url.startsWith("https://")) return true;
+    }
+    return null; // забагато переходів — не звинувачуємо
   } catch {
     return null; // не вдалося перевірити — не звинувачуємо
   }
@@ -185,7 +192,7 @@ export function analyzeSite(biz: Business, site: SiteFetch | null, now = new Dat
   if (biz.hasHours === false) {
     add({ code: "no_hours", severity: 2, text: "На картах не вказано години роботи", fixableByUs: true });
   }
-  if (!splitPhones(biz.phone).length && !siteContacts.phones.length) {
+  if ((siteOk || !website) && !splitPhones(biz.phone).length && !siteContacts.phones.length) {
     add({ code: "no_phone_listed", severity: 3, text: "Ні на картах, ні на сайті немає телефону", fixableByUs: true });
   }
 

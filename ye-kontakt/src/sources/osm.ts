@@ -12,6 +12,27 @@ export function overpassQuery(niche: Niche, city: string): string {
 
 interface OsmEl { type: string; id: number; tags?: Record<string, string> }
 
+/** OSM часто зберігає не URL, а @нік або номер: перетворюємо на посилання. */
+export function osmSocialLinks(t: Record<string, string>): string[] {
+  const base: Record<string, (v: string) => string> = {
+    instagram: (v) => `https://instagram.com/${v.replace(/^@/, "")}`,
+    facebook: (v) => `https://facebook.com/${v.replace(/^@/, "")}`,
+    telegram: (v) => `https://t.me/${v.replace(/^@/, "")}`,
+    tiktok: (v) => `https://www.tiktok.com/@${v.replace(/^@/, "")}`,
+    youtube: (v) => `https://youtube.com/@${v.replace(/^@/, "")}`,
+    linkedin: (v) => `https://linkedin.com/company/${v.replace(/^@/, "")}`,
+    viber: (v) => `viber://chat?number=${encodeURIComponent(v.replace(/[^\d+]/g, ""))}`,
+    whatsapp: (v) => `https://wa.me/${v.replace(/\D/g, "")}`,
+  };
+  const out: string[] = [];
+  for (const [k, mk] of Object.entries(base)) {
+    for (const v of (t[`contact:${k}`] ?? "").split(";").map((x) => x.trim()).filter(Boolean)) {
+      out.push(/^(https?:|viber:|tg:)/i.test(v) ? v : mk(v));
+    }
+  }
+  return out;
+}
+
 export function parseOverpass(json: { elements?: OsmEl[]; remark?: string }, niche: string, city: string): Business[] {
   // Overpass віддає 200 + remark при таймауті/перевантаженні → неповні дані. Це помилка, не «0 знайдено».
   if (json.remark && /error|timeout|runtime|out of memory/i.test(json.remark)) throw new Error(`overpass remark: ${json.remark.slice(0, 200)}`);
@@ -22,8 +43,7 @@ export function parseOverpass(json: { elements?: OsmEl[]; remark?: string }, nic
     const name = t.name ?? t["name:uk"];
     if (!name) continue;
     const website = firstUrl(t.website ?? t["contact:website"] ?? t.url);
-    const links = ["contact:instagram", "contact:facebook", "contact:telegram", "contact:viber", "contact:tiktok", "contact:linkedin", "contact:youtube"]
-      .map((k) => t[k]).filter(Boolean) as string[];
+    const links = osmSocialLinks(t);
     out.push({
       id: `osm:${el.type}/${el.id}`,
       source: "osm",

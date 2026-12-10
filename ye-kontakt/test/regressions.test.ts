@@ -158,3 +158,40 @@ describe("#14/#15 telephony and junk emails", () => {
     expect(c.emails).toEqual(["info@site.ua"]);
   });
 });
+
+describe("re-review round 2", () => {
+  it.each([["<!--", 1_000_000], ["<script>", 1_000_000], ["<", 1_000_000]])("pageText linear on repeated %s", async (tok, n) => {
+    const { pageText } = await import("../src/checks/contacts");
+    const t = Date.now();
+    pageText(tok.repeat(Math.ceil(n / tok.length)));
+    expect(Date.now() - t).toBeLessThan(500);
+  });
+  it("pageText strips scripts, comments, tags", async () => {
+    const { pageText } = await import("../src/checks/contacts");
+    expect(pageText(`a<script>var x="067 123 45 67"</script>b<!-- 044 --><b>c</b><style>.x{}</style>d`)).toBe("a b c d");
+  });
+  it("A3: unreadable site does not claim 'no phone anywhere'", () => {
+    const d = analyzeSite(biz({ phone: undefined }), site("", { status: 403 }), NOW);
+    expect(codes(d)).not.toContain("no_phone_listed");
+  });
+  it("A5: OSM handles become channels", () => {
+    const [b] = parseOverpass({ elements: [{ type: "node", id: 9, tags: { name: "A", "contact:telegram": "@sto_kyiv", "contact:viber": "+380 67 123 45 67" } }] }, "car_repair", "Київ");
+    const d = analyzeSite(b, site(`<meta name=viewport><title>A</title><a href="tel:0671234567">x</a>`), NOW);
+    expect(codes(d)).not.toContain("no_messenger");
+  });
+  it("A4: multi-hop http→https is fine", async () => {
+    const f = (async (u: string, init?: RequestInit) => {
+      if (init?.redirect === "manual") {
+        if (u === "http://x.ua/") return new Response(null, { status: 301, headers: { location: "http://www.x.ua/" } });
+        return new Response(null, { status: 301, headers: { location: "https://www.x.ua/" } });
+      }
+      return new Response("<title>x</title>", { headers: { "content-type": "text/html" } });
+    }) as typeof fetch;
+    const r = await fetchSiteChecked("https://x.ua", f, 1);
+    expect(r.httpRedirectsToHttps).toBe(true);
+  });
+  it.each(["https://facebook.com/photo/?fbid=1", "https://facebook.com/login.php", "https://instagram.com/about", "https://t.me/addstickers"])("not a profile: %s", (l) => {
+    expect(classifyLink(l)).toBeNull();
+  });
+  it("profile.php with extra params", () => expect(classifyLink("https://facebook.com/profile.php?id=100012345678&ref=x")?.[0]).toBe("facebook"));
+});

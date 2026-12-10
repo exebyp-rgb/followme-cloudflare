@@ -4,7 +4,7 @@ import type { Contacts, SocialKind } from "../types";
 const MAX_TEXT = 200_000;
 
 /** Шляхи, які НЕ є профілем бізнесу (кнопки «поділитися», стрічки, пости). */
-const NOT_PROFILE = /^(?:share|sharer|sharer\.php|dialog|plugins|intent|explore|watch|reel|reels|p|tv|stories|accounts|hashtag|search|login|tr|home\.php|groups\/?$)$/i;
+const NOT_PROFILE = /^(?:share|sharer|sharer\.php|dialog|plugins|intent|explore|watch|reel|reels|p|tv|stories|accounts|hashtag|search|login|login\.php|tr|home\.php|groups|photo|photo\.php|privacy|policies|help|business|about|legal|addstickers|proxy|joinchat|events|marketplace|gaming|ads)$/i;
 
 const SOCIAL_PATTERNS: Array<[SocialKind, RegExp]> = [
   ["instagram", /^(?:www\.)?instagram\.com\/([A-Za-z0-9._]{2,30})$/i],
@@ -76,12 +76,24 @@ export function hrefs(html: string): string[] {
 
 /** Видимий текст сторінки: без скриптів, стилів і тегів, з обмеженням довжини. */
 export function pageText(html: string): string {
-  return decodeEntities(
-    html
-      .slice(0, MAX_TEXT * 5)
-      .replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<!--[\s\S]*?-->/gi, " ")
-      .replace(/<[^>]{0,5000}>/g, " "),
-  ).replace(/\s+/g, " ").slice(0, MAX_TEXT);
+  const src = html.slice(0, MAX_TEXT * 2);
+  const low = src.toLowerCase();
+  let out = "";
+  let i = 0;
+  // Лінійний прохід через indexOf: жодних лінивих регулярок на ворожому HTML.
+  while (i < src.length && out.length < MAX_TEXT * 2) {
+    const lt = src.indexOf("<", i);
+    if (lt < 0) { out += src.slice(i); break; }
+    out += src.slice(i, lt) + " ";
+    let end: number;
+    if (low.startsWith("<!--", lt)) end = (low.indexOf("-->", lt + 4) + 1 || src.length + 1) + 2;
+    else if (low.startsWith("<script", lt)) end = (low.indexOf("</script", lt + 7) + 1 || src.length + 1) - 1;
+    else if (low.startsWith("<style", lt)) end = (low.indexOf("</style", lt + 6) + 1 || src.length + 1) - 1;
+    else end = lt;
+    const gt = src.indexOf(">", Math.max(end, lt + 1));
+    i = gt < 0 ? src.length : gt + 1;
+  }
+  return decodeEntities(out).replace(/\s+/g, " ").slice(0, MAX_TEXT);
 }
 
 const uniq = <T>(a: T[]): T[] => [...new Set(a)];
@@ -107,7 +119,8 @@ export function classifyLink(href: string): [SocialKind, string] | null {
   const path = url.pathname.replace(/\/+$/, "");
   const first = path.split("/")[1] ?? "";
   if (!first || NOT_PROFILE.test(first)) return null;
-  const search = /profile\.php/.test(path) ? url.search : "";
+  const id = /profile\.php/.test(path) ? url.searchParams.get("id") : null;
+  const search = id ? `?id=${id}` : "";
   const hostPath = host + path + search;
   for (const [kind, re] of SOCIAL_PATTERNS) {
     if (re.test(hostPath)) return [kind, `https://${hostPath}`];

@@ -38,3 +38,9 @@ dead_letter_queue = "ye-kontakt-dlq"
 crons = ["17 1 * * *"]     # 01:17 UTC = 03:17 Київ узимку / 04:17 влітку
 
 # Секрети (не в git): wrangler secret put ADMIN_TOKEN / GOOGLE_PLACES_KEY
+
+# Dead-letter: усе, що не вдалося, записується в таблицю errors назавжди
+[[queues.consumers]]
+queue = "ye-kontakt-dlq"
+max_batch_size = 10
+max_retries = 10
