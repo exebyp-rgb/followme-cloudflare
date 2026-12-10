@@ -2,11 +2,14 @@ import type { Business } from "../types";
 import { nicheByCode } from "../niches";
 import { fetchOsm } from "../sources/osm";
 import { fetchGoogle } from "../sources/google";
-import { analyzeSite, fetchSite } from "../checks/site";
-import { claimRun, finishRun, getBusiness, recordError, saveDiagnosis, upsertBusinesses } from "../db";
+import { analyzeSite, fetchSiteChecked, firstUrl } from "../checks/site";
+import { claimRun, diagnosedWithin, finishRun, getBusiness, recordError, saveDiagnosis, upsertBusinesses } from "../db";
 
 export interface Env {
   DB: D1Database;
+  /** пошук: max_concurrency=1 — публічний Overpass не витримує паралелі */
+  DISCOVER_QUEUE: Queue<Job>;
+  /** діагностика сайтів */
   SCAN_QUEUE: Queue<Job>;
   GOOGLE_PLACES_KEY?: string;
   ADMIN_TOKEN?: string;
@@ -14,9 +17,10 @@ export interface Env {
 
 export type Job =
   | { type: "discover"; source: "osm" | "google"; niche: string; city: string; day: string }
-  | { type: "diagnose"; businessId: string };
+  | { type: "diagnose"; businessId: string; force?: boolean };
 
 export const MAX_ATTEMPTS = 3;
+export const RECHECK_DAYS = 7;
 
 /** Обробляє одну задачу. Кидає виняток → черга повторить. */
 export async function runJob(job: Job, env: Env, deps = { fetch: fetch as typeof fetch }): Promise<void> {
@@ -43,9 +47,11 @@ export async function runJob(job: Job, env: Env, deps = { fetch: fetch as typeof
     return;
   }
 
+  if (job.force !== true && (await diagnosedWithin(env.DB, job.businessId, RECHECK_DAYS))) return;
   const biz = await getBusiness(env.DB, job.businessId);
   if (!biz) return;
-  const site = biz.website ? await fetchSite(biz.website, 12_000, deps.fetch) : null;
+  const url = firstUrl(biz.website);
+  const site = url ? await fetchSiteChecked(url, deps.fetch) : null;
   const d = analyzeSite(biz, site);
   await saveDiagnosis(env.DB, d, site);
 }
@@ -62,9 +68,11 @@ export async function handleBatch(batch: MessageBatch<Job>, env: Env): Promise<v
       msg.ack();
     } catch (e) {
       const final = msg.attempts >= MAX_ATTEMPTS;
-      await recordError(env.DB, msg.body.type, refOf(msg.body), msg.attempts, String(e), final);
-      if (final) msg.ack(); // не блокуємо чергу; фінальна помилка лишається в таблиці errors
-      else msg.retry({ delaySeconds: 30 * 4 ** (msg.attempts - 1) });
+      const logged = await recordError(env.DB, msg.body.type, refOf(msg.body), msg.attempts, String(e), final);
+      // Фінал: ack лише якщо слід лишився в errors. Інакше retry → після max_retries Cloudflare
+      // перекладе повідомлення в dead-letter-чергу, тож воно не зникне безслідно.
+      if (final && logged) msg.ack();
+      else msg.retry({ delaySeconds: Math.min(900, 30 * 4 ** (msg.attempts - 1)) });
     }
   }));
 }

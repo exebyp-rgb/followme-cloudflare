@@ -1,10 +1,11 @@
 import type { Business } from "../types";
 import type { Niche } from "../niches";
+import { firstUrl } from "../checks/site";
 
 /** Google Places API (New) Text Search. Потрібен ключ GOOGLE_PLACES_KEY. */
 const FIELDS = [
   "places.id", "places.displayName", "places.websiteUri", "places.nationalPhoneNumber",
-  "places.formattedAddress", "places.rating", "places.userRatingCount", "nextPageToken",
+  "places.formattedAddress", "places.rating", "places.userRatingCount", "places.regularOpeningHours", "nextPageToken",
 ].join(",");
 
 interface Place {
@@ -15,6 +16,7 @@ interface Place {
   formattedAddress?: string;
   rating?: number;
   userRatingCount?: number;
+  regularOpeningHours?: unknown;
 }
 
 export function parsePlaces(places: Place[], niche: string, city: string): Business[] {
@@ -25,11 +27,12 @@ export function parsePlaces(places: Place[], niche: string, city: string): Busin
     niche,
     city,
     name: p.displayName!.text,
-    website: p.websiteUri,
+    website: firstUrl(p.websiteUri),
     phone: p.nationalPhoneNumber,
     address: p.formattedAddress,
     rating: p.rating,
     reviewsCount: p.userRatingCount ?? 0,
+    hasHours: !!p.regularOpeningHours,
   }));
 }
 
@@ -41,6 +44,7 @@ export async function fetchGoogle(niche: Niche, city: string, key: string, maxPa
       method: "POST",
       headers: { "content-type": "application/json", "X-Goog-Api-Key": key, "X-Goog-FieldMask": FIELDS },
       body: JSON.stringify({ textQuery: `${niche.google} ${city}`, languageCode: "uk", regionCode: "UA", pageToken }),
+      signal: AbortSignal.timeout(30_000),
     });
     if (!res.ok) throw new Error(`places ${res.status}`);
     const j = (await res.json()) as { places?: Place[]; nextPageToken?: string };

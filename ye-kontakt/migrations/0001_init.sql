@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS businesses (
   address TEXT,
   rating REAL,
   reviews_count INTEGER,
+  has_hours INTEGER,                -- NULL = невідомо
   links TEXT,                       -- JSON array
   first_seen TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -53,7 +54,8 @@ CREATE INDEX IF NOT EXISTS idx_errors_final ON errors(final, created_at);
 -- Запуски сканування (ідемпотентність: одна пара niche+city+source на день).
 CREATE TABLE IF NOT EXISTS scan_runs (
   id TEXT PRIMARY KEY,              -- `${day}:${source}:${niche}:${city}`
-  status TEXT NOT NULL,
+  status TEXT NOT NULL,              -- running / done / failed
   found INTEGER,
+  claimed_at TEXT NOT NULL DEFAULT (datetime('now')),
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );

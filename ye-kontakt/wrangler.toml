@@ -10,17 +10,31 @@ database_id = "REPLACE_AFTER_d1_create"
 migrations_dir = "migrations"
 
 [[queues.producers]]
+binding = "DISCOVER_QUEUE"
+queue = "ye-kontakt-discover"
+
+[[queues.producers]]
 binding = "SCAN_QUEUE"
 queue = "ye-kontakt-scan"
 
+# Пошук: по одному, щоб не отримувати 429 від публічного Overpass
+[[queues.consumers]]
+queue = "ye-kontakt-discover"
+max_batch_size = 1
+max_concurrency = 1
+max_retries = 4
+dead_letter_queue = "ye-kontakt-dlq"
+
+# Діагностика сайтів: маленькі батчі → збій одного воркера зачіпає мало задач
 [[queues.consumers]]
 queue = "ye-kontakt-scan"
-max_batch_size = 10        # ввічливо до чужих сайтів
+max_batch_size = 5
 max_batch_timeout = 5
-max_retries = 3
 max_concurrency = 5
+max_retries = 4
+dead_letter_queue = "ye-kontakt-dlq"
 
 [triggers]
-crons = ["17 1 * * *"]     # 03:17 за Києвом (UTC+2), поза піковими годинами
+crons = ["17 1 * * *"]     # 01:17 UTC = 03:17 Київ узимку / 04:17 влітку
 
 # Секрети (не в git): wrangler secret put ADMIN_TOKEN / GOOGLE_PLACES_KEY

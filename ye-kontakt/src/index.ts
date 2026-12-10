@@ -1,6 +1,6 @@
 import { CITIES, NICHES } from "./niches";
 import { handleBatch, type Env, type Job } from "./pipeline/jobs";
-import { rankNiches } from "./ranking";
+import { dedupeKey, nicheReport } from "./ranking";
 import type { Diagnosis } from "./types";
 
 const json = (data: unknown, status = 200) =>
@@ -25,7 +25,7 @@ export function discoverJobs(niches: string[], cities: string[], sources: Array<
 }
 
 async function enqueue(env: Env, jobs: Job[]): Promise<void> {
-  for (let i = 0; i < jobs.length; i += 100) await env.SCAN_QUEUE.sendBatch(jobs.slice(i, i + 100).map((body) => ({ body })));
+  for (let i = 0; i < jobs.length; i += 100) await env.DISCOVER_QUEUE.sendBatch(jobs.slice(i, i + 100).map((body) => ({ body })));
 }
 
 export default {
@@ -37,26 +37,29 @@ export default {
 
     if (url.pathname === "/admin/scan" && req.method === "POST") {
       const b = (await req.json().catch(() => ({}))) as { niches?: string[]; cities?: string[]; sources?: Array<"osm" | "google"> };
-      const niches = b.niches?.length ? b.niches.filter((n) => NICHES.some((x) => x.code === n)) : NICHES.map((n) => n.code);
-      const cities = b.cities?.length ? b.cities : CITIES;
-      const sources = b.sources?.length ? b.sources : env.GOOGLE_PLACES_KEY ? ["osm", "google"] as const : ["osm"] as const;
-      const jobs = discoverJobs(niches, cities, [...sources]);
+      const niches = Array.isArray(b.niches) && b.niches.length ? b.niches.filter((n) => NICHES.some((x) => x.code === n)) : NICHES.map((n) => n.code);
+      const cities = Array.isArray(b.cities) && b.cities.length ? b.cities.filter((c) => CITIES.includes(c)) : CITIES;
+      const allowed: Array<"osm" | "google"> = env.GOOGLE_PLACES_KEY ? ["osm", "google"] : ["osm"];
+      const sources = Array.isArray(b.sources) && b.sources.length ? allowed.filter((x) => b.sources!.includes(x)) : allowed;
+      if (!niches.length || !cities.length || !sources.length) return json({ error: "nothing valid to scan", niches, cities, sources }, 400);
+      const jobs = discoverJobs(niches, cities, sources);
       await enqueue(env, jobs);
       return json({ queued: jobs.length });
     }
 
     if (url.pathname === "/admin/niches") {
       const { results } = await env.DB.prepare(
-        "SELECT b.niche, d.business_id, d.problems, d.contacts, d.outdated_score, d.competitor_present, d.reachable, d.offer FROM diagnoses d JOIN businesses b ON b.id = d.business_id",
+        "SELECT b.niche, b.website, b.phone, b.name, b.city, d.business_id, d.problems, d.contacts, d.outdated_score, d.competitor_present, d.reachable, d.offer FROM diagnoses d JOIN businesses b ON b.id = d.business_id",
       ).all<Record<string, any>>();
       const rows = results.map((r) => ({
         niche: r.niche as string,
+        key: dedupeKey(r),
         d: {
           businessId: r.business_id, problems: JSON.parse(r.problems), contacts: JSON.parse(r.contacts),
           outdatedScore: r.outdated_score, competitorPresent: !!r.competitor_present, reachable: !!r.reachable, offer: r.offer,
         } as Diagnosis,
       }));
-      return json(rankNiches(rows));
+      return json(nicheReport(rows));
     }
 
     if (url.pathname === "/admin/errors") {

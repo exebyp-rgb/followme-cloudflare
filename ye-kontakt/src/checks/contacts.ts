@@ -1,33 +1,44 @@
 import type { Contacts, SocialKind } from "../types";
 
+/** Скільки тексту сторінки аналізуємо регулярками (захист від CPU-ліміту). */
+const MAX_TEXT = 200_000;
+
+/** Шляхи, які НЕ є профілем бізнесу (кнопки «поділитися», стрічки, пости). */
+const NOT_PROFILE = /^(?:share|sharer|sharer\.php|dialog|plugins|intent|explore|watch|reel|reels|p|tv|stories|accounts|hashtag|search|login|tr|home\.php|groups\/?$)$/i;
+
 const SOCIAL_PATTERNS: Array<[SocialKind, RegExp]> = [
-  ["instagram", /^(?:www\.)?instagram\.com\/(?!p\/|reel\/|explore\/|accounts\/)([A-Za-z0-9._]{2,30})\/?$/i],
-  ["tiktok", /^(?:www\.|vm\.)?tiktok\.com\/(@[A-Za-z0-9._]{2,30})\/?$/i],
-  ["facebook", /^(?:www\.|m\.|uk-ua\.)?(?:facebook|fb)\.com\/(?!sharer|share|dialog|plugins|tr\b)([A-Za-z0-9.\-]{2,80}|profile\.php\?id=\d+)\/?$/i],
-  ["linkedin", /^(?:[a-z]{2}\.|www\.)?linkedin\.com\/(company|in)\/([A-Za-z0-9\-_%]{2,100})\/?$/i],
-  ["youtube", /^(?:www\.)?youtube\.com\/(@[A-Za-z0-9._\-]{2,60}|channel\/[A-Za-z0-9_\-]{10,40}|c\/[A-Za-z0-9._\-]{2,60})\/?$/i],
-  ["telegram", /^(?:t\.me|telegram\.me)\/([A-Za-z0-9_]{4,40})\/?$/i],
-  ["whatsapp", /^(?:wa\.me\/\d{9,15}|api\.whatsapp\.com\/send\?phone=\d{9,15})/i],
+  ["instagram", /^(?:www\.)?instagram\.com\/([A-Za-z0-9._]{2,30})$/i],
+  ["tiktok", /^(?:(?:www\.)?tiktok\.com\/@[A-Za-z0-9._]{2,30}|vm\.tiktok\.com\/[A-Za-z0-9]{5,20})$/i],
+  ["facebook", /^(?:www\.|m\.|[a-z]{2}-[a-z]{2}\.)?(?:facebook|fb)\.com\/(?:pages\/[^/]{1,100}\/\d{5,25}|profile\.php\?id=\d{5,25}|[A-Za-z0-9.\-]{2,80})$/i],
+  ["linkedin", /^(?:[a-z]{2}\.|www\.)?linkedin\.com\/(?:company|in)\/[A-Za-z0-9\-_%]{2,100}$/i],
+  ["youtube", /^(?:www\.|m\.)?youtube\.com\/(?:@[A-Za-z0-9._\-]{2,60}|channel\/[A-Za-z0-9_\-]{10,40}|c\/[A-Za-z0-9._\-]{2,60}|user\/[A-Za-z0-9._\-]{2,60})$/i],
+  ["telegram", /^(?:t\.me|telegram\.me)\/(?:\+[A-Za-z0-9_\-]{10,40}|[A-Za-z0-9_]{4,40})$/i],
 ];
 
-/** Провайдери онлайн-запису / CRM: присутність = бізнес уже «зайнятий» конкурентом. */
+/** Сервіси онлайн-запису/CRM → бізнес уже «зайнятий» конкурентом. */
 const BOOKING_PROVIDERS: Array<[string, RegExp]> = [
-  ["altegio", /altegio\.(?:com|app)|yclients\.com/i],
-  ["booksy", /booksy\.com/i],
-  ["dikidi", /dikidi\.(?:net|app|ru)/i],
-  ["easyweek", /easyweek\.(?:io|com\.ua)/i],
-  ["calendly", /calendly\.com/i],
-  ["beautypro", /beautypro\.app/i],
-  ["helsi", /helsi\.me/i],
-  ["doc.ua", /doc\.ua/i],
-  ["clinicards", /cliniccards\.com/i],
-  ["binotel", /binotel\.(?:ua|com)/i],
-  ["ringostat", /ringostat\.(?:com|net)/i],
-  ["keycrm", /keycrm\.app/i],
+  ["altegio", /(?:^|[/.@])(?:altegio\.(?:com|app)|yclients\.com)/i],
+  ["booksy", /(?:^|[/.@])booksy\.com/i],
+  ["dikidi", /(?:^|[/.@])dikidi\.(?:net|app|ru)/i],
+  ["easyweek", /(?:^|[/.@])easyweek\.(?:io|com\.ua)/i],
+  ["calendly", /(?:^|[/.@])calendly\.com/i],
+  ["beautypro", /(?:^|[/.@])beautypro\.app/i],
+  ["helsi", /(?:^|[/.@])helsi\.me/i],
+  ["doc.ua", /(?:^|\/\/|\.)doc\.ua(?![a-z])/i],
+  ["cliniccards", /(?:^|[/.@])cliniccards\.com/i],
+  ["keycrm", /(?:^|[/.@])keycrm\.app/i],
 ];
 
-const EMAIL_RE = /[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}/g;
-const IGNORED_EMAIL = /\.(png|jpe?g|gif|svg|webp)$|@(example|sentry|domain|email)\.|wixpress\.com$|^(?:name|user|email)@/i;
+/** Телефонія/колтрекінг — не запис, окремий сигнал «вже працює з підрядником». */
+const TELEPHONY_PROVIDERS: Array<[string, RegExp]> = [
+  ["binotel", /(?:^|[/.@])binotel\.(?:ua|com)/i],
+  ["ringostat", /(?:^|[/.@])ringostat\.(?:com|net)/i],
+];
+
+// Обмежені квантори + lookbehind/lookahead: лінійний час на будь-якому тексті.
+const EMAIL_RE = /(?<![A-Za-z0-9._%+\-])[A-Za-z0-9._%+\-]{1,64}@[A-Za-z0-9\-]{1,63}(?:\.[A-Za-z0-9\-]{1,63}){0,4}\.[A-Za-z]{2,12}(?![A-Za-z0-9\-])/g;
+const PHONE_RE = /(?<![\d+])(?:\+?\s?3\s?8\s?)?\(?\s?0\s?\(?\d{2}\)?[\s.\-]{0,2}\d{2,3}[\s.\-]{0,2}\d{2}[\s.\-]{0,2}\d{2,3}(?!\d)/g;
+const IGNORED_EMAIL = /\.(?:png|jpe?g|gif|svg|webp|avif|ico|css|js|bmp)$|@(?:example|domain|email|sentry|test)\.|(?:sentry\.io|sentry-next\.wixpress\.com|wixpress\.com)$|^(?:name|user|email|your-?email)@/i;
 
 /** +380XXXXXXXXX або null */
 export function normalizeUaPhone(raw: string): string | null {
@@ -38,27 +49,49 @@ export function normalizeUaPhone(raw: string): string | null {
   return null;
 }
 
-function decodeEntities(s: string): string {
-  return s.replace(/&amp;/g, "&").replace(/&#64;|&commat;/g, "@").replace(/&#46;/g, ".");
+/** Телефони з поля джерела: «+380 44 123 4567;+380 67 765 4321» → два номери. */
+export function splitPhones(raw: string | undefined): string[] {
+  if (!raw) return [];
+  return raw.split(/[;,/]/).map(normalizeUaPhone).filter((p): p is string => !!p);
 }
 
-function hrefs(html: string): string[] {
+function decodeEntities(s: string): string {
+  return s
+    .replace(/&amp;/g, "&").replace(/&#64;|&commat;/g, "@").replace(/&#46;/g, ".")
+    .replace(/&ndash;|&mdash;|&#821[12];/g, "–").replace(/&copy;|&#169;|&#xa9;/gi, "©").replace(/&nbsp;|&#160;/g, " ");
+}
+
+function safeDecodeUri(s: string): string {
+  try { return decodeURIComponent(s); } catch { return s; }
+}
+
+/** Усі href (у лапках і без — мініфікований HTML). */
+export function hrefs(html: string): string[] {
   const out: string[] = [];
-  const re = /href\s*=\s*["']([^"']+)["']/gi;
+  const re = /href\s*=\s*(?:"([^"]{0,2000})"|'([^']{0,2000})'|([^\s"'>]{1,2000}))/gi;
   let m: RegExpExecArray | null;
-  while ((m = re.exec(html))) out.push(decodeEntities(m[1].trim()));
+  while ((m = re.exec(html))) out.push(decodeEntities((m[1] ?? m[2] ?? m[3]).trim()));
   return out;
 }
 
-function uniq<T>(a: T[]): T[] {
-  return [...new Set(a)];
+/** Видимий текст сторінки: без скриптів, стилів і тегів, з обмеженням довжини. */
+export function pageText(html: string): string {
+  return decodeEntities(
+    html
+      .slice(0, MAX_TEXT * 5)
+      .replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<!--[\s\S]*?-->/gi, " ")
+      .replace(/<[^>]{0,5000}>/g, " "),
+  ).replace(/\s+/g, " ").slice(0, MAX_TEXT);
 }
 
-/** Класифікує одне посилання як соцмережу/месенджер. */
+const uniq = <T>(a: T[]): T[] => [...new Set(a)];
+
+/** Класифікує посилання як профіль соцмережі/месенджера бізнесу. Кнопки «поділитися» — ні. */
 export function classifyLink(href: string): [SocialKind, string] | null {
-  if (/^viber:/i.test(href)) return ["viber", href];
-  if (/^tg:/i.test(href)) return ["telegram", href];
-  if (/^whatsapp:/i.test(href)) return ["whatsapp", href];
+  if (/^viber:\/\/(?:chat|add|pa)\?/i.test(href)) return ["viber", href];
+  if (/^viber:/i.test(href)) return null; // viber://forward — це «поділитися»
+  if (/^tg:\/\/resolve\?domain=/i.test(href)) return ["telegram", href];
+  if (/^whatsapp:\/\/send\?phone=\d/i.test(href)) return ["whatsapp", href];
   let url: URL;
   try {
     url = new URL(href.startsWith("//") ? "https:" + href : href);
@@ -66,37 +99,48 @@ export function classifyLink(href: string): [SocialKind, string] | null {
     return null;
   }
   if (!/^https?:$/.test(url.protocol)) return null;
-  const hostPath = (url.host + url.pathname).replace(/\/+$/, "") + (url.search && /profile\.php|send\?/.test(url.pathname + url.search) ? url.search : "");
+  const host = url.host.toLowerCase();
+  if (/^(?:wa\.me)$/.test(host) && /^\/\d{9,15}\/?$/.test(url.pathname)) return ["whatsapp", `https://wa.me${url.pathname.replace(/\/$/, "")}`];
+  if (/^api\.whatsapp\.com$/.test(host) && /phone=\d{9,15}/.test(url.search)) return ["whatsapp", url.toString()];
+  if (/(^|\.)invite\.viber\.com$|(^|\.)viber\.click$/.test(host)) return ["viber", url.toString()];
+
+  const path = url.pathname.replace(/\/+$/, "");
+  const first = path.split("/")[1] ?? "";
+  if (!first || NOT_PROFILE.test(first)) return null;
+  const search = /profile\.php/.test(path) ? url.search : "";
+  const hostPath = host + path + search;
   for (const [kind, re] of SOCIAL_PATTERNS) {
     if (re.test(hostPath)) return [kind, `https://${hostPath}`];
   }
-  if (/(^|\.)invite\.viber\.com$|(^|\.)viber\.click$/i.test(url.host)) return ["viber", url.toString()];
   return null;
 }
 
+/** Є форма зворотного зв'язку/запису (не пошук). */
+export function hasContactForm(html: string): boolean {
+  const forms = html.slice(0, MAX_TEXT * 5).match(/<form\b[^>]{0,2000}>[\s\S]{0,20000}?<\/form>/gi) ?? [];
+  return forms.some((f) => {
+    const open = f.slice(0, f.indexOf(">") + 1);
+    if (/role\s*=\s*["']?search|class\s*=\s*["'][^"']*search|action\s*=\s*["'][^"']*[?&/]s(?:earch)?\b/i.test(open)) return false;
+    if (/type\s*=\s*["']?search/i.test(f) && !/type\s*=\s*["']?(?:tel|email)/i.test(f)) return false;
+    return /type\s*=\s*["']?(?:tel|email)|<textarea|(?:name|placeholder)\s*=\s*["']?[^"'>]*(?:phone|tel|email|message|телефон|повідомлення|ім.?я)/i.test(f);
+  });
+}
+
 /**
- * Витягує всі публічні канали контакту, які сам бізнес вказав на сторінці.
- * Чиста функція: без мережі, без винятків назовні.
+ * Канали контакту, які бізнес сам вказав на сторінці.
+ * Чиста функція: без мережі, без винятків назовні, лінійний час.
  */
 export function extractContacts(html: string, extraLinks: string[] = []): Contacts {
   const links = [...hrefs(html), ...extraLinks];
-  const text = decodeEntities(html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, " "));
+  const text = pageText(html);
 
   const emails: string[] = [];
-  for (const l of links) {
-    if (/^mailto:/i.test(l)) emails.push(l.slice(7).split("?")[0]);
-  }
+  for (const l of links) if (/^mailto:/i.test(l)) emails.push(safeDecodeUri(l.slice(7).split("?")[0]).trim());
   for (const m of text.match(EMAIL_RE) ?? []) emails.push(m);
 
   const phones: string[] = [];
-  for (const l of links) {
-    if (/^tel:/i.test(l)) {
-      const p = normalizeUaPhone(l.slice(4));
-      if (p) phones.push(p);
-    }
-  }
-  const plain = text.replace(/<[^>]+>/g, " ");
-  for (const m of plain.match(/(?:\+?38)?[\s(.-]*0\d{2}[\s).-]*\d{3}[\s.-]*\d{2}[\s.-]*\d{2}/g) ?? []) {
+  for (const l of links) if (/^tel:/i.test(l)) phones.push(...splitPhones(safeDecodeUri(l.slice(4))));
+  for (const m of (text.match(PHONE_RE) ?? []).slice(0, 50)) {
     const p = normalizeUaPhone(m);
     if (p) phones.push(p);
   }
@@ -104,18 +148,20 @@ export function extractContacts(html: string, extraLinks: string[] = []): Contac
   const socials: Contacts["socials"] = {};
   for (const l of links) {
     const c = classifyLink(l);
-    if (!c) continue;
-    (socials[c[0]] ??= []).push(c[1]);
+    if (c) (socials[c[0]] ??= []).push(c[1]);
   }
   for (const k of Object.keys(socials) as SocialKind[]) socials[k] = uniq(socials[k]!);
 
-  const booking = BOOKING_PROVIDERS.filter(([, re]) => re.test(html) || links.some((l) => re.test(l))).map(([n]) => n);
+  const hay = links.join(" ") + " " + (html.match(/<script[^>]{0,500}src\s*=\s*["']?[^"'\s>]{1,500}/gi) ?? []).join(" ") + " " + html.slice(0, 300_000);
+  const booking = BOOKING_PROVIDERS.filter(([, re]) => re.test(hay)).map(([n]) => n);
+  const telephony = TELEPHONY_PROVIDERS.filter(([, re]) => re.test(hay)).map(([n]) => n);
 
   return {
-    emails: uniq(emails.map((e) => e.toLowerCase().replace(/[.,;:]+$/, "")).filter((e) => !IGNORED_EMAIL.test(e))),
+    emails: uniq(emails.map((e) => e.toLowerCase().replace(/[.,;:]+$/, "")).filter((e) => e.includes("@") && !IGNORED_EMAIL.test(e))),
     phones: uniq(phones),
     socials,
     booking,
-    hasForm: /<form[\s>]/i.test(html) && /<(input|textarea)[^>]+(tel|phone|email|name|message|телефон|ім)/i.test(html),
+    telephony,
+    hasForm: hasContactForm(html),
   };
 }

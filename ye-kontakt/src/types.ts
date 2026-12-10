@@ -13,6 +13,8 @@ export interface Business {
   address?: string;
   rating?: number;
   reviewsCount?: number;
+  /** Google: чи вказані години роботи (undefined = невідомо) */
+  hasHours?: boolean;
   /** extra links the source itself gives (e.g. OSM contact:instagram) */
   links?: string[];
 }
@@ -33,6 +35,7 @@ export interface Contacts {
   phones: string[];
   socials: Partial<Record<SocialKind, string[]>>;
   booking: string[]; // знайдені провайдери онлайн-запису
+  telephony: string[]; // колтрекінг / телефонія (Binotel, Ringostat)
   hasForm: boolean;
 }
 
@@ -45,6 +48,8 @@ export interface SiteFetch {
   finalUrl: string;
   status: number; // 0 = network error
   ms: number;
+  /** тільки для https: чи веде http:// на https:// (null = не перевіряли) */
+  httpRedirectsToHttps?: boolean | null;
   headers: Record<string, string>;
   html: string;
   error?: string;

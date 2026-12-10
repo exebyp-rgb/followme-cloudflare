@@ -20,6 +20,7 @@ function flakyEnv(errors: unknown[][]): Env {
       }),
     } as unknown as D1Database,
     SCAN_QUEUE: { sendBatch: vi.fn() } as unknown as Queue<Job>,
+    DISCOVER_QUEUE: { sendBatch: vi.fn() } as unknown as Queue<Job>,
   };
 }
 
@@ -51,7 +52,7 @@ describe("parseOverpass", () => {
 });
 
 describe("rankNiches", () => {
-  const d = (p: Partial<Diagnosis>): Diagnosis => ({ businessId: "x", problems: [], contacts: { emails: [], phones: [], socials: {}, booking: [], hasForm: false }, outdatedScore: 0, competitorPresent: false, reachable: true, offer: "none", ...p });
+  const d = (p: Partial<Diagnosis>): Diagnosis => ({ businessId: "x", problems: [], contacts: { emails: [], phones: [], socials: {}, booking: [], telephony: [], hasForm: false }, outdatedScore: 0, competitorPresent: false, reachable: true, offer: "none", ...p });
   it("problem-rich, uncontested niche ranks above saturated one", () => {
     const sev2 = [{ code: "no_booking", severity: 2 as const, text: "", fixableByUs: true }];
     const rows = [
