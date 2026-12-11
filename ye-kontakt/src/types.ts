@@ -64,6 +64,8 @@ export interface Diagnosis {
   /** уже користується сучасним сервісом запису/CRM → конкурент присутній */
   competitorPresent: boolean;
   reachable: boolean; // є email або форма
+  /** HTML сайту реально прочитано */
+  siteRead?: boolean;
   offer: OfferCode;
 }
 

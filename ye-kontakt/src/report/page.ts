@@ -57,9 +57,9 @@ export function renderReport(biz: Business, d: Diagnosis, token: string, checked
 
   const channelsHtml = siteRead
     ? `<div class="ch">${CHANNELS.map(([k, l]) => `<span class="${has(k) ? "y" : "n"}">${l}</span>`).join("")}</div>
-<p class="note">За даними вашого сайту та карт Google.</p>`
+<p class="note">За даними вашого сайту та карт.</p>`
     : `<div class="ch">${CHANNELS.filter(([k]) => has(k)).map(([, l]) => `<span class="y">${l}</span>`).join("") || "<span>—</span>"}</div>
-<p class="note">Сайт не вдалося відкрити під час перевірки, тому показуємо лише те, що знайшли на картах.</p>`;
+<p class="note">${biz.website ? "Сайт не вдалося відкрити під час перевірки, тому" : "Сайту ми не знайшли, тому"} показуємо лише те, що знайшли на картах.</p>`;
 
   const modernIntro = d.offer === "modernize"
     ? `<p class="note">Схоже, сайт давно не оновлювався. Він працює, але клієнти зараз записуються інакше — з телефона, за 20 секунд, навіть увечері. Можна не латати старе, а перейти на просту сучасну систему.</p>`
@@ -100,8 +100,8 @@ ${offer ? `<section class="offer"><h2>${esc(offer.title)}</h2>${modernIntro}<p>$
 <form method="post" action="/r/${esc(token)}/interest"><button class="btn" type="submit">Хочу виправити</button></form>
 <p class="note">Натиснувши, ви просите нас зв'язатися. Нічого не списуємо, оплата — лише після погодження.</p></section>` : ""}
 <footer>
-<p>Перевірку зроблено автоматичною програмою за публічними даними вашого сайту та карт Google / OpenStreetMap. ${who}</p>
-<p>Ми використовуємо лише контакти, які ви самі опублікували, і тільки щоб запропонувати цю перевірку. Видалити свої дані й більше не отримувати повідомлень: <a href="/optout/${esc(token)}">відписатися</a>.</p>
+<p>Перевірку зроблено автоматичною програмою за публічними даними вашого сайту та карт (Google, OpenStreetMap). ${who}</p>
+<p>Ми використовуємо лише контакти, опубліковані на вашому сайті та картах, і тільки щоб запропонувати цю перевірку. Більше не отримувати повідомлень: <a href="/optout/${esc(token)}">відписатися</a>. Щоб видалити всі дані про ваш бізнес, напишіть нам${op.email ? ` на <a href="mailto:${esc(op.email)}">${esc(op.email)}</a>` : ""}.</p>
 </footer>
 </main></body></html>`;
 }

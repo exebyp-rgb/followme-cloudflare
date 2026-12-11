@@ -51,7 +51,7 @@ async function publicRoutes(req: Request, url: URL, env: Env): Promise<Response 
   if (o) {
     // Відписка залежить лише від рядка reports: працює навіть якщо діагноз видалено чи зламано.
     const ref = await getReportRef(env.DB, o[1]);
-    if (!ref) return html(renderSimple("Посилання не знайдено", "Можливо, воно застаріло. Напишіть нам, і ми видалимо ваші дані вручну."), 404);
+    if (!ref) return html(renderSimple("Посилання не знайдено", `Можливо, воно застаріло. Напишіть нам${env.OPERATOR_EMAIL ? " на " + env.OPERATOR_EMAIL : ""}, і ми відпишемо вас вручну.`), 404);
     if (method === "GET") return html(renderOptoutConfirm());
     if (method !== "POST") return html(renderSimple("Помилка", "Невідома дія."), 405);
     const biz = await getBusiness(env.DB, ref.businessId).catch(() => null);
@@ -65,7 +65,7 @@ async function publicRoutes(req: Request, url: URL, env: Env): Promise<Response 
   const biz = rep ? await getBusiness(env.DB, rep.businessId) : null;
   if (!rep || !biz) return html(renderSimple("Звіт не знайдено", "Можливо, посилання застаріло."), 404);
   if (!r![2] && method === "GET") {
-    await markReport(env.DB, token, "view").catch(() => {});
+    if (req.method === "GET") await markReport(env.DB, token, "view").catch(() => {});
     return html(renderReport(biz, rep.d, token, rep.checkedAt, rep.siteRead, { name: env.OPERATOR_NAME, email: env.OPERATOR_EMAIL }));
   }
   if (r![2] && method === "POST") {

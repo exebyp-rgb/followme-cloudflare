@@ -133,18 +133,18 @@ export function analyzeSite(biz: Business, site: SiteFetch | null, now = new Dat
     // Cloudflare Workers: 530/1016 = домен не резолвиться
     add({ code: "domain_dead", severity: 3, text: "Адреса сайту з карт більше не працює — домен не відкривається", fixableByUs: true });
   } else if (site.status === 526 || site.status === 525) {
-    add({ code: "ssl_invalid", severity: 3, text: "Сертифікат безпеки сайту недійсний — браузер лякає клієнтів попередженням", fixableByUs: false });
+    add({ code: "ssl_invalid", severity: 3, text: "Браузер показує відвідувачам попередження «небезпечний сайт»", fixableByUs: false });
   } else if (site.status >= 520 && site.status <= 524) {
     add({ code: "site_down", severity: 3, text: "Сайт не відповідає — клієнти бачать помилку", fixableByUs: false });
   } else if (site.status >= 500) {
-    add({ code: "site_error", severity: 3, text: `Сайт віддає помилку ${site.status}`, fixableByUs: false });
+    add({ code: "site_error", severity: 3, text: "Сайт показує відвідувачам сторінку помилки замість вашої інформації", fixableByUs: false });
   } else if (site.status === 404 || site.status === 410) {
     add({ code: "site_not_found", severity: 3, text: "За посиланням із карт сайту немає (сторінка не знайдена)", fixableByUs: true });
   } else if (site.status === 401 || site.status === 403 || site.status === 429) {
     // Захист від ботів — не проблема клієнта; лише внутрішня позначка, у листи не йде.
     add({ code: "site_blocked_bot", severity: 1, text: "Сайт не пустив перевірку (захист від ботів)", fixableByUs: false });
   } else if (site.status >= 400) {
-    add({ code: "site_error", severity: 2, text: `Сайт відповідає помилкою ${site.status}`, fixableByUs: false });
+    add({ code: "site_error", severity: 2, text: "Сайт відкривається з помилкою", fixableByUs: false });
   }
 
   const siteOk = !!site && site.status >= 200 && site.status < 400 && html.length > 0;
@@ -213,6 +213,7 @@ export function analyzeSite(biz: Business, site: SiteFetch | null, now = new Dat
     outdatedScore,
     competitorPresent: contacts.booking.length > 0,
     reachable: contacts.emails.length > 0 || contacts.hasForm,
+    siteRead: siteOk,
     offer: chooseOffer(problems, outdatedScore),
   };
 }
@@ -224,5 +225,6 @@ export function chooseOffer(problems: Problem[], outdatedScore: number): OfferCo
   const serious = real.filter((p) => p.severity >= 2 && p.fixableByUs);
   if (serious.length >= 3) return "full_fix";
   if (serious.length >= 1) return "quick_fix";
-  return real.length ? "monitor" : "none";
+  // «Під наглядом» лише коли є що доглядати нашими силами; зламаний сервер — тільки безкоштовна порада.
+  return real.some((p) => p.fixableByUs) ? "monitor" : "none";
 }

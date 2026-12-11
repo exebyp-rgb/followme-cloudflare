@@ -26,7 +26,7 @@ describe("analyzeSite", () => {
   it("site down → severity 3", () => {
     const d = analyzeSite(biz(), site("", { status: 0, error: "timeout" }), NOW);
     expect(codes(d)).toContain("site_down");
-    expect(d.offer).toBe("monitor"); // лагодити сервер не можемо — не продаємо виправлення
+    expect(d.offer).toBe("none"); // сервер лагодити не можемо — нічого не продаємо, лише порада
   });
   it("osm: missing data is not a problem", () => {
     expect(analyzeSite(biz({ website: undefined }), null, NOW).problems).toEqual([]);

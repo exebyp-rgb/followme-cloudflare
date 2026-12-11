@@ -147,7 +147,42 @@ describe("stage 2 review fixes", () => {
   });
   it("#7 offer only from fixable problems", async () => {
     const { chooseOffer } = await import("../src/checks/site");
-    expect(chooseOffer([{ code: "ssl_invalid", severity: 3, text: "", fixableByUs: false }], 0)).toBe("monitor");
+    expect(chooseOffer([{ code: "ssl_invalid", severity: 3, text: "", fixableByUs: false }], 0)).toBe("none");
+    expect(chooseOffer([{ code: "no_mobile", severity: 2, text: "", fixableByUs: false }], 0)).toBe("none");
+    expect(chooseOffer([{ code: "no_messenger", severity: 1, text: "", fixableByUs: true }], 0)).toBe("monitor");
     expect(chooseOffer([{ code: "no_booking", severity: 2, text: "", fixableByUs: true }], 0)).toBe("quick_fix");
+  });
+});
+
+describe("stage 2 re-review", () => {
+  it("no website → not 'site failed to open'", () => {
+    const h = renderReport({ ...biz, website: undefined }, d(), "abc12345", "2026-12-11", false);
+    expect(h).toContain("Сайту ми не знайшли");
+    expect(h).not.toContain("не вдалося відкрити");
+  });
+  it("opt-out is not described as data deletion", () => {
+    const h = renderReport(biz, d(), "abc12345", "2026-12-11", true);
+    expect(h).not.toMatch(/Видалити свої дані[^.]*відписатися/);
+  });
+  it("platform page with a path never suppresses the platform", async () => {
+    const { suppressBusiness } = await import("../src/db");
+    for (const w of ["https://booksy.com/uk-ua/12345_sto", "https://bit.ly/abc", "https://www.linkedin.com/company/x"]) {
+      const got: string[] = [];
+      const db = { prepare: () => ({ bind: (v: string) => (got.push(v), {}) }), batch: async () => [] } as unknown as D1Database;
+      await suppressBusiness(db, { id: "x", website: w }, "x", null);
+      expect(got, w).toEqual(["biz:x"]);
+    }
+  });
+  it("own root domain is suppressed", async () => {
+    const { suppressBusiness } = await import("../src/db");
+    const got: string[] = [];
+    const db = { prepare: () => ({ bind: (v: string) => (got.push(v), {}) }), batch: async () => [] } as unknown as D1Database;
+    await suppressBusiness(db, { id: "x", website: "https://www.sto-motor.ua/" }, "x", null);
+    expect(got).toContain("domain:sto-motor.ua");
+  });
+  it("HEAD does not count as a view", async () => {
+    const f = fakeEnv();
+    await worker.fetch(new Request("https://x/r/goodtoken1", { method: "HEAD" }), f.env);
+    expect(f.writes.some((w) => w.startsWith("UPDATE reports"))).toBe(false);
   });
 });

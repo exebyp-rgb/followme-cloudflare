@@ -3,7 +3,7 @@ import { nicheByCode } from "../niches";
 import { fetchOsm } from "../sources/osm";
 import { fetchGoogle } from "../sources/google";
 import { analyzeSite, fetchSiteChecked, firstUrl } from "../checks/site";
-import { claimRun, diagnosedWithin, ensureReport, finishRun, getBusiness, recordError, saveDiagnosis, upsertBusinesses } from "../db";
+import { claimRun, ensureReport, recentDiagnosis, finishRun, getBusiness, recordError, saveDiagnosis, upsertBusinesses } from "../db";
 
 export interface Env {
   DB: D1Database;
@@ -50,11 +50,13 @@ export async function runJob(job: Job, env: Env, deps = { fetch: fetch as typeof
     return;
   }
 
-  if (job.force !== true && (await diagnosedWithin(env.DB, job.businessId, RECHECK_DAYS))) {
-    // Якщо минулого разу звіт не встиг створитися — доробляємо зараз (ідемпотентно).
-    const prev = await env.DB.prepare("SELECT offer FROM diagnoses WHERE business_id = ?").bind(job.businessId).first<{ offer: string }>();
-    if (prev && prev.offer !== "none") await ensureReport(env.DB, job.businessId);
-    return;
+  if (job.force !== true) {
+    const prev = await recentDiagnosis(env.DB, job.businessId, RECHECK_DAYS);
+    if (prev) {
+      // Якщо минулого разу звіт не встиг створитися — доробляємо зараз.
+      if (prev.offer !== "none" && !prev.token) await ensureReport(env.DB, job.businessId);
+      return;
+    }
   }
   const biz = await getBusiness(env.DB, job.businessId);
   if (!biz) return;

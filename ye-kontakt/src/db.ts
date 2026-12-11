@@ -33,13 +33,13 @@ export async function getBusiness(db: D1Database, id: string): Promise<Business 
 }
 
 export async function saveDiagnosis(db: D1Database, d: Diagnosis, site: SiteFetch | null): Promise<void> {
-  await db.prepare(`INSERT INTO diagnoses (business_id, http_status, response_ms, problems, contacts, outdated_score, competitor_present, reachable, offer)
-    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+  await db.prepare(`INSERT INTO diagnoses (business_id, http_status, response_ms, problems, contacts, outdated_score, competitor_present, reachable, offer, site_read)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
     ON CONFLICT(business_id) DO UPDATE SET checked_at=datetime('now'), http_status=excluded.http_status, response_ms=excluded.response_ms,
       problems=excluded.problems, contacts=excluded.contacts, outdated_score=excluded.outdated_score,
-      competitor_present=excluded.competitor_present, reachable=excluded.reachable, offer=excluded.offer`)
+      competitor_present=excluded.competitor_present, reachable=excluded.reachable, offer=excluded.offer, site_read=excluded.site_read`)
     .bind(d.businessId, site?.status ?? null, site?.ms ?? null, JSON.stringify(d.problems), JSON.stringify(d.contacts),
-      d.outdatedScore, d.competitorPresent ? 1 : 0, d.reachable ? 1 : 0, d.offer).run();
+      d.outdatedScore, d.competitorPresent ? 1 : 0, d.reachable ? 1 : 0, d.offer, d.siteRead ? 1 : 0).run();
 }
 
 /** true = записано. Ніколи не кидає виняток. */
@@ -51,6 +51,12 @@ export async function recordError(db: D1Database, stage: string, ref: string, at
   } catch {
     return false;
   }
+}
+
+/** Для нічного пропуску: одна вибірка замість трьох. */
+export async function recentDiagnosis(db: D1Database, id: string, days: number): Promise<{ offer: string; token: string | null } | null> {
+  return db.prepare(`SELECT d.offer, r.token FROM diagnoses d LEFT JOIN reports r ON r.business_id = d.business_id
+    WHERE d.business_id = ? AND d.checked_at > datetime('now', ?)`).bind(id, `-${days} days`).first<{ offer: string; token: string | null }>();
 }
 
 /** Чи перевіряли бізнес нещодавно (щоб не завантажувати чужі сайти щодня). */
@@ -96,14 +102,14 @@ const EMPTY_CONTACTS = { emails: [], phones: [], socials: {}, booking: [], telep
 
 export async function getReport(db: D1Database, token: string): Promise<{ businessId: string; d: Diag; checkedAt: string; siteRead: boolean } | null> {
   if (!/^[a-z0-9]{8,32}$/.test(token)) return null;
-  const r = await db.prepare(`SELECT r.business_id, d.http_status, d.problems, d.contacts, d.outdated_score, d.competitor_present, d.reachable, d.offer, d.checked_at
+  const r = await db.prepare(`SELECT r.business_id, d.http_status, d.site_read, d.problems, d.contacts, d.outdated_score, d.competitor_present, d.reachable, d.offer, d.checked_at
     FROM reports r JOIN diagnoses d ON d.business_id = r.business_id WHERE r.token = ?`).bind(token).first<Record<string, any>>();
   if (!r) return null;
   const status = Number(r.http_status ?? 0);
   return {
     businessId: r.business_id,
     checkedAt: r.checked_at,
-    siteRead: status >= 200 && status < 400,
+    siteRead: r.site_read === null || r.site_read === undefined ? status >= 200 && status < 400 : !!r.site_read,
     d: { businessId: r.business_id, problems: safeJson(r.problems, []), contacts: { ...EMPTY_CONTACTS, ...safeJson(r.contacts, {}) },
       outdatedScore: r.outdated_score, competitorPresent: !!r.competitor_present, reachable: !!r.reachable, offer: r.offer },
   };
@@ -137,8 +143,11 @@ export async function suppressBusiness(db: D1Database, biz: { id: string; websit
   for (const p of d?.contacts.phones ?? []) values.add(p);
   if (biz?.website) {
     try {
-      const host = new URL(/^https?:/i.test(biz.website) ? biz.website : `http://${biz.website}`).host.replace(/^www\./, "").toLowerCase();
-      if (!SHARED_HOSTS.test(host)) values.add("domain:" + host);
+      const u = new URL(/^https?:/i.test(biz.website) ? biz.website : `http://${biz.website}`);
+      const host = u.host.replace(/^www\./, "").toLowerCase();
+      // Лише власний кореневий домен: сторінка на платформі (booksy.com/x, bit.ly/y) не блокує платформу.
+      const isRoot = u.pathname === "/" || u.pathname === "" || /^\/(index\.\w+)?$/i.test(u.pathname);
+      if (isRoot && !SHARED_HOSTS.test(host)) values.add("domain:" + host);
     } catch { /* ignore */ }
   }
   const stmt = db.prepare("INSERT OR IGNORE INTO suppression (value, reason) VALUES (?, 'optout')");
