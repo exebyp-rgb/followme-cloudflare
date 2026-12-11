@@ -1,6 +1,7 @@
 name = "ye-kontakt"
 main = "src/index.ts"
 compatibility_date = "2025-11-01"
+compatibility_flags = ["nodejs_compat"]
 
 # D1 у регіоні EEUR
 [[d1_databases]]
@@ -38,6 +39,19 @@ dead_letter_queue = "ye-kontakt-dlq"
 [vars]
 OPERATOR_NAME = "ФОП Стукалов Віктор"
 OPERATOR_EMAIL = "hello@byp.me"
+PUBLIC_BASE_URL = "https://ye-kontakt.exebyp.workers.dev"
+REPLY_EMAIL = "help@replyme.art"
+# Реальне відправлення вимкнено. Вмикається лише після твого «відправляй»: OUTREACH_ENABLED = "1"
+OUTREACH_ENABLED = "0"
+
+# Справжній браузер для форм
+[browser]
+binding = "BROWSER"
+
+# Знімки форм і звітів
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "ye-kontakt-files"
 
 [triggers]
 crons = ["17 1 * * *"]     # 01:17 UTC = 03:17 Київ узимку / 04:17 влітку

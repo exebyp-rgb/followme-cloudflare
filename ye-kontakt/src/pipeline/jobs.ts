@@ -1,5 +1,6 @@
 import type { Business } from "../types";
 import { nicheByCode } from "../niches";
+import { runFormJob } from "../outreach/forms";
 import { fetchOsm } from "../sources/osm";
 import { fetchGoogle } from "../sources/google";
 import { analyzeSite, fetchSiteChecked, firstUrl } from "../checks/site";
@@ -16,17 +17,24 @@ export interface Env {
   /** Хто стоїть за сервісом (ФОП) — показується у звітах */
   OPERATOR_NAME?: string;
   OPERATOR_EMAIL?: string;
+  BROWSER?: Fetcher;
+  FILES?: R2Bucket;
+  PUBLIC_BASE_URL?: string;
+  REPLY_EMAIL?: string;
+  OUTREACH_ENABLED?: string;
 }
 
 export type Job =
   | { type: "discover"; source: "osm" | "google"; niche: string; city: string; day: string }
-  | { type: "diagnose"; businessId: string; force?: boolean };
+  | { type: "diagnose"; businessId: string; force?: boolean }
+  | { type: "form"; businessId: string; dryRun: boolean };
 
 export const MAX_ATTEMPTS = 3;
 export const RECHECK_DAYS = 7;
 
 /** Обробляє одну задачу. Кидає виняток → черга повторить. */
 export async function runJob(job: Job, env: Env, deps = { fetch: fetch as typeof fetch }): Promise<void> {
+  if (job.type === "form") return runFormJob(env, job.businessId, job.dryRun !== false);
   if (job.type === "discover") {
     const niche = nicheByCode(job.niche);
     if (!niche) return; // невідома ніша — нема чого повторювати
@@ -68,7 +76,7 @@ export async function runJob(job: Job, env: Env, deps = { fetch: fetch as typeof
 }
 
 function refOf(job: Job): string {
-  return job.type === "discover" ? `${job.source}:${job.niche}:${job.city}` : job.businessId;
+  return job.type === "discover" ? `${job.source}:${job.niche}:${job.city}` : `${job.type}:${job.businessId}`;
 }
 
 /** Споживач черги: кожне повідомлення ізольоване, backoff 30с → 2хв → 8хв, потім фінальна помилка. */

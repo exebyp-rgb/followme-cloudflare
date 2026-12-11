@@ -113,6 +113,24 @@ export default {
 
     if (url.pathname === "/admin/interest") return json(await listInterest(env.DB));
 
+    // Пробний (за замовчуванням) або реальний прогін форм: {niche, limit, dryRun}
+    if (url.pathname === "/admin/outreach/forms" && req.method === "POST") {
+      const b = (await req.json().catch(() => ({}))) as { niche?: string; limit?: number; dryRun?: boolean };
+      const limit = Math.min(Math.max(Number(b.limit) || 20, 1), 100);
+      const { results } = await env.DB.prepare(`SELECT d.business_id FROM diagnoses d JOIN businesses b ON b.id = d.business_id
+        WHERE d.site_read = 1 AND json_extract(d.contacts, '$.hasForm') = 1 AND d.offer != 'none'
+          AND (?1 IS NULL OR b.niche = ?1)
+          AND NOT EXISTS (SELECT 1 FROM outreach o WHERE o.business_id = d.business_id AND o.channel = 'form' AND o.status IN ('sent','dry_run'))
+        LIMIT ?2`).bind(b.niche ?? null, limit).all<{ business_id: string }>();
+      const jobs: Job[] = results.map((r) => ({ type: "form", businessId: r.business_id, dryRun: b.dryRun !== false }));
+      await enqueue(env, jobs);
+      return json({ queued: jobs.length, dryRun: b.dryRun !== false });
+    }
+    if (url.pathname === "/admin/outreach") {
+      const { results } = await env.DB.prepare("SELECT o.*, b.name, b.website FROM outreach o JOIN businesses b ON b.id = o.business_id ORDER BY o.id DESC LIMIT 200").all();
+      return json(results);
+    }
+
     if (url.pathname === "/admin/errors") {
       const { results } = await env.DB.prepare("SELECT * FROM errors WHERE final = 1 ORDER BY id DESC LIMIT 200").all();
       return json(results);
