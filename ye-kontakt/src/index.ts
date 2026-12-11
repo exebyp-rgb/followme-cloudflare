@@ -4,6 +4,8 @@ import { dedupeKey, nicheReport } from "./ranking";
 import { getBusiness, getReport, getReportRef, listInterest, markReport, recordError, suppressBusiness } from "./db";
 import { renderOptoutConfirm, renderReport, renderSimple } from "./report/page";
 import type { Diagnosis } from "./types";
+import { handleOpenAIWebhook, runCallJob } from "./calls/run";
+export { CallSession } from "./calls/run";
 
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data, null, 2), { status, headers: { "content-type": "application/json; charset=utf-8" } });
@@ -76,9 +78,10 @@ async function publicRoutes(req: Request, url: URL, env: Env): Promise<Response 
 }
 
 export default {
-  async fetch(req: Request, env: Env): Promise<Response> {
+  async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(req.url);
     if (url.pathname === "/health") return json({ ok: true, service: "ye-kontakt" });
+    if (url.pathname === "/voice/openai" && req.method === "POST") return handleOpenAIWebhook(req, env, ctx);
     const pub = await publicRoutes(req, url, env);
     if (pub) return pub;
     if (!url.pathname.startsWith("/admin/")) return json({ error: "not found" }, 404);
@@ -128,6 +131,32 @@ export default {
     }
     if (url.pathname === "/admin/outreach") {
       const { results } = await env.DB.prepare("SELECT o.*, b.name, b.website FROM outreach o JOIN businesses b ON b.id = o.business_id ORDER BY o.id DESC LIMIT 200").all();
+      return json(results);
+    }
+
+    // Дзвінки: {niche, limit, dryRun}. dryRun (за замовчуванням) лише зберігає план розмови.
+    // Реальні дзвінки — синхронно, щоб одразу бачити причину (вікно, вимикач, провайдер).
+    if (url.pathname === "/admin/calls" && req.method === "POST") {
+      const b = (await req.json().catch(() => ({}))) as { niche?: string; limit?: number; dryRun?: boolean };
+      const dryRun = b.dryRun !== false;
+      const limit = Math.min(Math.max(Number(b.limit) || 10, 1), dryRun ? 50 : 5);
+      const { results } = await env.DB.prepare(`SELECT d.business_id FROM diagnoses d JOIN businesses b ON b.id = d.business_id
+        WHERE d.offer != 'none' AND (?1 IS NULL OR b.niche = ?1)
+          AND NOT EXISTS (SELECT 1 FROM calls c WHERE c.business_id = d.business_id)
+        ORDER BY d.outdated_score DESC LIMIT ?2`).bind(b.niche ?? null, limit * 3).all<{ business_id: string }>();
+      const out: Record<string, string> = {};
+      let made = 0;
+      for (const r of results) {
+        if (made >= limit) break;
+        const res = await runCallJob(env, r.business_id, dryRun).catch((e) => `error: ${String(e).slice(0, 120)}`);
+        out[r.business_id] = res;
+        if (res === "dry_run" || res === "dialing") made++;
+        if (res === "calls_disabled" || res === "outside_window") break;
+      }
+      return json({ dryRun, made, results: out });
+    }
+    if (url.pathname === "/admin/calls") {
+      const { results } = await env.DB.prepare("SELECT c.id, c.business_id, c.phone, c.status, c.reason, c.outcome, c.consent_at, c.created_at, b.name FROM calls c JOIN businesses b ON b.id = c.business_id ORDER BY c.created_at DESC LIMIT 200").all();
       return json(results);
     }
 

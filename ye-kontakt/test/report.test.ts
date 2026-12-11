@@ -72,7 +72,7 @@ function fakeEnv() {
 }
 
 describe("public routes", () => {
-  const call = (path: string, method = "GET", env = fakeEnv().env) => worker.fetch(new Request("https://x" + path, { method }), env);
+  const call = (path: string, method = "GET", env = fakeEnv().env) => worker.fetch(new Request("https://x" + path, { method }), env, {} as any);
   it("unknown token → 404, no leak", async () => {
     const r = await call("/r/unknowntok1");
     expect(r.status).toBe(404);
@@ -100,7 +100,7 @@ describe("public routes", () => {
 });
 
 describe("stage 2 review fixes", () => {
-  const call = (path: string, method = "GET", env = fakeEnv().env) => worker.fetch(new Request("https://x" + path, { method }), env);
+  const call = (path: string, method = "GET", env = fakeEnv().env) => worker.fetch(new Request("https://x" + path, { method }), env, {} as any);
   it("#3 opt-out works without a diagnosis", async () => {
     const f = fakeEnv();
     const r = await call("/optout/nodiagtok1", "POST", f.env);
@@ -182,7 +182,7 @@ describe("stage 2 re-review", () => {
   });
   it("HEAD does not count as a view", async () => {
     const f = fakeEnv();
-    await worker.fetch(new Request("https://x/r/goodtoken1", { method: "HEAD" }), f.env);
+    await worker.fetch(new Request("https://x/r/goodtoken1", { method: "HEAD" }), f.env, {} as any);
     expect(f.writes.some((w) => w.startsWith("UPDATE reports"))).toBe(false);
   });
 });

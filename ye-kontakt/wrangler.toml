@@ -43,6 +43,10 @@ PUBLIC_BASE_URL = "https://ye-kontakt.exebyp.workers.dev"
 REPLY_EMAIL = "help@replyme.art"
 # Реальне відправлення вимкнено. Вмикається лише після твого «відправляй»: OUTREACH_ENABLED = "1"
 OUTREACH_ENABLED = "0"
+# Реальні дзвінки вимкнено, поки нема номера, провайдера і твого «дзвони»
+CALLS_ENABLED = "0"
+OPENAI_REALTIME_MODEL = "gpt-realtime"
+OPENAI_VOICE = "marin"
 
 # Справжній браузер для форм
 [browser]
@@ -63,3 +67,12 @@ crons = ["17 1 * * *"]     # 01:17 UTC = 03:17 Київ узимку / 04:17 в�
 queue = "ye-kontakt-dlq"
 max_batch_size = 10
 max_retries = 10
+
+# Sideband-сесія одного дзвінка (інструменти ШІ, завершення)
+[[durable_objects.bindings]]
+name = "CALL_SESSION"
+class_name = "CallSession"
+
+[[migrations]]
+tag = "v1-calls"
+new_sqlite_classes = ["CallSession"]

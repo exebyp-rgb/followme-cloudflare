@@ -2,7 +2,7 @@ import type { Business, Diagnosis } from "../types";
 import { visibleProblems } from "../report/page";
 
 /** Людське формулювання знахідки для першого повідомлення (див. docs/messages.md). */
-const HUMAN: Record<string, string> = {
+export const HUMAN: Record<string, string> = {
   no_booking: "записатися можна тільки дзвінком у робочий час, а ввечері клієнт іде до сусіда",
   domain_dead: "посилання з Google-карт веде на сайт, який уже не відкривається",
   site_not_found: "посилання з карт веде на сторінку, якої вже немає",
@@ -14,7 +14,7 @@ const HUMAN: Record<string, string> = {
   no_messenger: "немає кнопки Viber чи Telegram, щоб клієнт міг просто написати",
 };
 
-const NICHE_WORD: Record<string, string> = {
+export const NICHE_WORD: Record<string, string> = {
   car_repair: "СТО", tyres: "шиномонтажів", vet: "ветклінік", dentist: "стоматологій", repair: "сервісів ремонту",
   solar: "компаній із сонячних станцій", kids: "садочків і курсів", sauna: "лазень і баз відпочинку", massage: "масажних кабінетів", beauty: "салонів",
 };

@@ -1,12 +1,13 @@
 import type { Business } from "../types";
 import { nicheByCode } from "../niches";
 import { runFormJob } from "../outreach/forms";
+import { runCallJob, type CallEnv } from "../calls/run";
 import { fetchOsm } from "../sources/osm";
 import { fetchGoogle } from "../sources/google";
 import { analyzeSite, fetchSiteChecked, firstUrl } from "../checks/site";
 import { claimRun, ensureReport, recentDiagnosis, finishRun, getBusiness, recordError, saveDiagnosis, upsertBusinesses } from "../db";
 
-export interface Env {
+export interface Env extends CallEnv {
   DB: D1Database;
   /** пошук: max_concurrency=1 — публічний Overpass не витримує паралелі */
   DISCOVER_QUEUE: Queue<Job>;
@@ -27,7 +28,8 @@ export interface Env {
 export type Job =
   | { type: "discover"; source: "osm" | "google"; niche: string; city: string; day: string }
   | { type: "diagnose"; businessId: string; force?: boolean }
-  | { type: "form"; businessId: string; dryRun: boolean };
+  | { type: "form"; businessId: string; dryRun: boolean }
+  | { type: "call"; businessId: string; dryRun: boolean };
 
 export const MAX_ATTEMPTS = 3;
 export const RECHECK_DAYS = 7;
@@ -35,6 +37,7 @@ export const RECHECK_DAYS = 7;
 /** Обробляє одну задачу. Кидає виняток → черга повторить. */
 export async function runJob(job: Job, env: Env, deps = { fetch: fetch as typeof fetch }): Promise<void> {
   if (job.type === "form") return runFormJob(env, job.businessId, job.dryRun !== false);
+  if (job.type === "call") { await runCallJob(env, job.businessId, job.dryRun !== false); return; }
   if (job.type === "discover") {
     const niche = nicheByCode(job.niche);
     if (!niche) return; // невідома ніша — нема чого повторювати
