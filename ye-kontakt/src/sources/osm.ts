@@ -2,7 +2,13 @@ import type { Business } from "../types";
 import type { Niche } from "../niches";
 import { firstUrl } from "../checks/site";
 
-export const OVERPASS_URL = "https://overpass-api.de/api/interpreter";
+/** Публічні дзеркала Overpass: якщо одне недоступне або блокує, пробуємо наступне. */
+export const OVERPASS_MIRRORS = [
+  "https://overpass.private.coffee/api/interpreter",
+  "https://overpass.kumi.systems/api/interpreter",
+  "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+  "https://overpass-api.de/api/interpreter",
+];
 
 export function overpassQuery(niche: Niche, city: string): string {
   const safe = city.replace(/["\\]/g, "");
@@ -61,13 +67,22 @@ export function parseOverpass(json: { elements?: OsmEl[]; remark?: string }, nic
   return out;
 }
 
-export async function fetchOsm(niche: Niche, city: string, fetchImpl: typeof fetch = fetch): Promise<Business[]> {
-  const res = await fetchImpl(OVERPASS_URL, {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: "data=" + encodeURIComponent(overpassQuery(niche, city)),
-    signal: AbortSignal.timeout(90_000),
-  });
-  if (!res.ok) throw new Error(`overpass ${res.status}`);
-  return parseOverpass(await res.json(), niche.code, city);
+export async function fetchOsm(niche: Niche, city: string, fetchImpl: typeof fetch = fetch, mirrors = OVERPASS_MIRRORS): Promise<Business[]> {
+  const body = "data=" + encodeURIComponent(overpassQuery(niche, city));
+  const errors: string[] = [];
+  for (const url of mirrors) {
+    try {
+      const res = await fetchImpl(url, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded", "user-agent": "YeKontaktBot/0.1" },
+        body,
+        signal: AbortSignal.timeout(90_000),
+      });
+      if (!res.ok) { errors.push(`${new URL(url).host} ${res.status}`); continue; }
+      return parseOverpass(await res.json(), niche.code, city);
+    } catch (e) {
+      errors.push(`${new URL(url).host} ${String(e).slice(0, 80)}`);
+    }
+  }
+  throw new Error(`overpass: all mirrors failed: ${errors.join("; ")}`);
 }

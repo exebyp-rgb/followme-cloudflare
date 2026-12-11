@@ -195,3 +195,18 @@ describe("re-review round 2", () => {
   });
   it("profile.php with extra params", () => expect(classifyLink("https://facebook.com/profile.php?id=100012345678&ref=x")?.[0]).toBe("facebook"));
 });
+
+describe("overpass mirrors", () => {
+  it("falls back to next mirror on 521", async () => {
+    const { fetchOsm } = await import("../src/sources/osm");
+    const { NICHES } = await import("../src/niches");
+    const calls: string[] = [];
+    const f = (async (u: string) => {
+      calls.push(u);
+      return calls.length === 1 ? new Response("", { status: 521 }) : Response.json({ elements: [{ type: "node", id: 1, tags: { name: "A" } }] });
+    }) as typeof fetch;
+    const list = await fetchOsm(NICHES[0], "Київ", f, ["https://a.example/api", "https://b.example/api"]);
+    expect(list).toHaveLength(1);
+    expect(calls).toHaveLength(2);
+  });
+});

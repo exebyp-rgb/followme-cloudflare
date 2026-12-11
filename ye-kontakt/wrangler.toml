@@ -2,11 +2,11 @@ name = "ye-kontakt"
 main = "src/index.ts"
 compatibility_date = "2025-11-01"
 
-# Ще не розгорнуто: database_id з'явиться після `wrangler d1 create ye_kontakt`
+# D1 у регіоні EEUR
 [[d1_databases]]
 binding = "DB"
 database_name = "ye_kontakt"
-database_id = "REPLACE_AFTER_d1_create"
+database_id = "0c7363fc-e1f1-4e97-ad48-55ee6f3c3d14"
 migrations_dir = "migrations"
 
 [[queues.producers]]
