@@ -1,5 +1,6 @@
 import type { Business, Diagnosis, SocialKind } from "../types";
-import { FIXES, OFFERS } from "../offers";
+import { FIXES } from "../offers";
+import { painHtml, planHtml } from "./pain";
 
 export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
@@ -44,7 +45,7 @@ export function renderReport(biz: Business, d: Diagnosis, token: string, checked
       : k === "form" ? d.contacts.hasForm
       : k === "booking" ? d.contacts.booking.length > 0
       : (d.contacts.socials[k]?.length ?? 0) > 0;
-  const offer = d.offer !== "none" ? OFFERS[d.offer] : null;
+  const sell = d.offer !== "none";
   const date = kyivDate(checkedAt);
   const place = biz.address && biz.address.includes(biz.city) ? biz.address : [biz.city, biz.address].filter(Boolean).join(", ");
 
@@ -60,10 +61,6 @@ export function renderReport(biz: Business, d: Diagnosis, token: string, checked
 <p class="note">За даними вашого сайту та карт.</p>`
     : `<div class="ch">${CHANNELS.filter(([k]) => has(k)).map(([, l]) => `<span class="y">${l}</span>`).join("") || "<span>—</span>"}</div>
 <p class="note">${biz.website ? "Сайт не вдалося відкрити під час перевірки, тому" : "Сайту ми не знайшли, тому"} показуємо лише те, що знайшли на картах.</p>`;
-
-  const modernIntro = d.offer === "modernize"
-    ? `<p class="note">Схоже, сайт давно не оновлювався. Він працює, але клієнти зараз записуються інакше — з телефона, за 20 секунд, навіть увечері. Можна не латати старе, а перейти на просту сучасну систему.</p>`
-    : "";
 
   const who = op.name
     ? `Оператор: ${esc(op.name)}${op.email ? `, <a href="mailto:${esc(op.email)}">${esc(op.email)}</a>` : ""}.`
@@ -88,17 +85,18 @@ h2{font-size:18px;margin:0 0 12px}ul{list-style:none;margin:0;padding:0}
 .ch{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
 .ch span{padding:8px 10px;border-radius:8px;background:var(--bg);font-size:15px}.y::before{content:"✓ ";color:var(--ok)}.n::before{content:"✗ ";color:var(--r3)}
 .offer .price{font-size:22px;font-weight:700}.note{color:var(--mut);font-size:15px}
+.pain{border-left:4px solid var(--r3)}.scene{font-size:17px;margin:0 0 12px}.loss{background:#fdf1f0;border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:4px}.loss b{color:var(--r3)}
+.plans li{padding:6px 0}.btn.alt{background:#fff;color:var(--acc);border:2px solid var(--acc)}
 .btn{display:block;text-align:center;background:var(--acc);color:#fff;text-decoration:none;font-weight:600;padding:14px;border-radius:10px;margin-top:12px;border:0;width:100%;font-size:16px;cursor:pointer}
 footer{color:var(--mut);font-size:13px}footer a{color:var(--mut)}
 </style></head><body><main>
 <div class="brand">Є контакт! <small>— допомагаємо бізнесу не втрачати клієнтів</small></div>
-<h1>${esc(biz.name)}</h1>
+<h1>${esc(biz.name)}: де губляться ваші клієнти</h1>
 <p class="sub">${esc(place)}${date ? ` · перевірено ${date}` : ""}</p>
+${sell ? painHtml(biz, d, esc) : ""}
 <section><h2>Що ми знайшли</h2><ul>${problemsHtml}</ul></section>
 <section><h2>Як клієнт може з вами зв'язатися</h2>${channelsHtml}</section>
-${offer ? `<section class="offer"><h2>${esc(offer.title)}</h2>${modernIntro}<p>${esc(offer.what)}</p><div class="price">${esc(offer.price)}</div>
-<form method="post" action="/r/${esc(token)}/interest"><button class="btn" type="submit">Хочу виправити</button></form>
-<p class="note">Натиснувши, ви просите нас зв'язатися. Нічого не списуємо, оплата — лише після погодження.</p></section>` : ""}
+${sell ? planHtml(token, esc) : ""}
 <footer>
 <p>Перевірку зроблено автоматичною програмою за публічними даними вашого сайту та карт (Google, OpenStreetMap). ${who}</p>
 <p>Ми використовуємо лише контакти, опубліковані на вашому сайті та картах, і тільки щоб запропонувати цю перевірку. Більше не отримувати повідомлень: <a href="/optout/${esc(token)}">відписатися</a>. Щоб видалити всі дані про ваш бізнес, напишіть нам${op.email ? ` на <a href="mailto:${esc(op.email)}">${esc(op.email)}</a>` : ""}.</p>

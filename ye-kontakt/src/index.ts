@@ -71,8 +71,12 @@ async function publicRoutes(req: Request, url: URL, env: Env): Promise<Response 
     return html(renderReport(biz, rep.d, token, rep.checkedAt, rep.siteRead, { name: env.OPERATOR_NAME, email: env.OPERATOR_EMAIL }));
   }
   if (r![2] && method === "POST") {
-    await markReport(env.DB, token, "interest");
-    return html(renderSimple("Дякуємо!", "Ми отримали ваш запит і зв'яжемося з вами найближчим часом за контактами, вказаними на вашому сайті чи картах."));
+    const form = await req.formData().catch(() => null);
+    const plan = String(form?.get("plan") ?? "");
+    await markReport(env.DB, token, "interest", plan);
+    return html(plan === "callback"
+      ? renderSimple("Дякуємо!", "Передзвонимо вам сьогодні або завтра в робочий час.")
+      : renderSimple("Чудово!", "Ми зв'яжемося з вами сьогодні-завтра, щоб налаштувати сторінку запису. Перший місяць — безкоштовно."));
   }
   return html(renderSimple("Помилка", "Невідома дія."), 405);
 }

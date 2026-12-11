@@ -30,10 +30,11 @@ describe("report page", () => {
     const codes = ["no_website","site_down","site_error","site_not_found","domain_dead","ssl_invalid","no_https","no_https_redirect","slow","no_mobile","no_title","no_description","phone_not_clickable","no_contacts_on_site","no_messenger","no_booking","stale_copyright","low_rating","few_reviews","no_hours","no_phone_listed"];
     for (const c of codes) expect(FIXES[c], c).toBeTruthy();
   });
-  it("modernize offer explains the move politely", () => {
+  it("pain first, then one product with two plans", () => {
     const h = renderReport(biz, d({ offer: "modernize" }), "abc12345", "2026-12-11", true);
-    expect(h).toContain("Нове обслуговування");
-    expect(h).toContain("не латати старе");
+    expect(h).toContain("490 грн на місяць");
+    expect(h).toContain('value="callback"');
+    expect(h).not.toContain("Нове обслуговування");
   });
   it("has AI disclosure, opt-out and noindex", () => {
     const h = renderReport(biz, d(), "abc12345", "2026-12-11", true);

@@ -116,18 +116,20 @@ export async function getReport(db: D1Database, token: string): Promise<{ busine
 }
 
 export async function listInterest(db: D1Database): Promise<unknown[]> {
-  const { results } = await db.prepare(`SELECT r.interest_at, r.token, b.name, b.city, b.niche, b.phone, b.website, d.offer, d.contacts,
+  const { results } = await db.prepare(`SELECT r.interest_at, r.interest_plan, r.token, b.name, b.city, b.niche, b.phone, b.website, d.offer, d.contacts,
       EXISTS(SELECT 1 FROM suppression s WHERE s.value = 'biz:' || b.id) AS opted_out
     FROM reports r JOIN businesses b ON b.id = r.business_id LEFT JOIN diagnoses d ON d.business_id = r.business_id
     WHERE r.interest_at IS NOT NULL ORDER BY r.interest_at DESC LIMIT 500`).all();
   return results;
 }
 
-export async function markReport(db: D1Database, token: string, kind: "view" | "interest"): Promise<void> {
-  const sql = kind === "view"
-    ? "UPDATE reports SET views = views + 1, last_viewed = datetime('now') WHERE token = ?"
-    : "UPDATE reports SET interest_at = COALESCE(interest_at, datetime('now')) WHERE token = ?";
-  await db.prepare(sql).bind(token).run();
+export async function markReport(db: D1Database, token: string, kind: "view" | "interest", plan?: string): Promise<void> {
+  if (kind === "view") {
+    await db.prepare("UPDATE reports SET views = views + 1, last_viewed = datetime('now') WHERE token = ?").bind(token).run();
+    return;
+  }
+  const p = plan === "start" || plan === "callback" ? plan : null;
+  await db.prepare("UPDATE reports SET interest_at = COALESCE(interest_at, datetime('now')), interest_plan = COALESCE(?, interest_plan) WHERE token = ?").bind(p, token).run();
 }
 
 /** Платформи, домен яких спільний для тисяч бізнесів: блокувати їх цілком не можна. */
