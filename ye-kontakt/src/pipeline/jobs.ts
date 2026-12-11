@@ -3,7 +3,7 @@ import { nicheByCode } from "../niches";
 import { fetchOsm } from "../sources/osm";
 import { fetchGoogle } from "../sources/google";
 import { analyzeSite, fetchSiteChecked, firstUrl } from "../checks/site";
-import { claimRun, diagnosedWithin, finishRun, getBusiness, recordError, saveDiagnosis, upsertBusinesses } from "../db";
+import { claimRun, diagnosedWithin, ensureReport, finishRun, getBusiness, recordError, saveDiagnosis, upsertBusinesses } from "../db";
 
 export interface Env {
   DB: D1Database;
@@ -54,6 +54,7 @@ export async function runJob(job: Job, env: Env, deps = { fetch: fetch as typeof
   const site = url ? await fetchSiteChecked(url, deps.fetch) : null;
   const d = analyzeSite(biz, site);
   await saveDiagnosis(env.DB, d, site);
+  if (d.offer !== "none") await ensureReport(env.DB, biz.id);
 }
 
 function refOf(job: Job): string {

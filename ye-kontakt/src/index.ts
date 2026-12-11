@@ -1,7 +1,8 @@
 import { CITIES, NICHES } from "./niches";
 import { handleBatch, type Env, type Job } from "./pipeline/jobs";
 import { dedupeKey, nicheReport } from "./ranking";
-import { recordError } from "./db";
+import { getBusiness, getReport, markReport, recordError, suppressBusiness } from "./db";
+import { renderReport, renderSimple } from "./report/page";
 import type { Diagnosis } from "./types";
 
 const json = (data: unknown, status = 200) =>
@@ -29,10 +30,44 @@ async function enqueue(env: Env, jobs: Job[]): Promise<void> {
   for (let i = 0; i < jobs.length; i += 100) await env.DISCOVER_QUEUE.sendBatch(jobs.slice(i, i + 100).map((body) => ({ body })));
 }
 
+const html = (body: string, status = 200) =>
+  new Response(body, { status, headers: { "content-type": "text/html; charset=utf-8", "x-robots-tag": "noindex", "cache-control": "no-store" } });
+
+/** Публічні сторінки: звіт, «хочу виправити», відписка. GET ніколи нічого не змінює, крім лічильника переглядів. */
+async function publicRoutes(req: Request, url: URL, env: Env): Promise<Response | null> {
+  const m = url.pathname.match(/^\/(r|optout)\/([a-z0-9]{8,32})(\/interest)?\/?$/);
+  if (!m) return null;
+  const [, kind, token, interest] = m;
+  const rep = await getReport(env.DB, token);
+  const biz = rep ? await getBusiness(env.DB, rep.businessId) : null;
+  if (!rep || !biz) return html(renderSimple("Звіт не знайдено", "Можливо, посилання застаріло."), 404);
+
+  if (kind === "r" && !interest && req.method === "GET") {
+    await markReport(env.DB, token, "view").catch(() => {});
+    return html(renderReport(biz, rep.d, token, rep.checkedAt));
+  }
+  if (kind === "r" && interest && req.method === "POST") {
+    await markReport(env.DB, token, "interest");
+    return html(renderSimple("Дякуємо!", "Ми отримали ваш запит і зв'яжемося найближчим часом у зручний для вас спосіб."));
+  }
+  if (kind === "optout" && req.method === "GET") {
+    return html(`<!doctype html><html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Відписка</title></head>
+<body style="font:16px/1.5 system-ui,sans-serif;max-width:560px;margin:64px auto;padding:0 16px"><h1>Більше не писати вам?</h1>
+<form method="post"><button style="padding:12px 20px;font-size:16px">Так, не надсилати повідомлень</button></form></body></html>`);
+  }
+  if (kind === "optout" && req.method === "POST") {
+    await suppressBusiness(env.DB, biz, rep.d);
+    return html(renderSimple("Готово", "Ми більше не надсилатимемо вам повідомлень. Вибачте за турботу."));
+  }
+  return html(renderSimple("Помилка", "Невідома дія."), 405);
+}
+
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
     if (url.pathname === "/health") return json({ ok: true, service: "ye-kontakt" });
+    const pub = await publicRoutes(req, url, env);
+    if (pub) return pub;
     if (!url.pathname.startsWith("/admin/")) return json({ error: "not found" }, 404);
     if (!authorized(req, env)) return json({ error: "unauthorized" }, 401);
 

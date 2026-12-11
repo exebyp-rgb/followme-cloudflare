@@ -1,3 +1,5 @@
+import type { Diagnosis as Diag } from "./types";
+import { newToken } from "./report/page";
 import type { Business, Diagnosis, SiteFetch } from "./types";
 
 export async function upsertBusinesses(db: D1Database, list: Business[]): Promise<void> {
@@ -70,4 +72,44 @@ export async function claimRun(db: D1Database, id: string): Promise<boolean> {
 
 export async function finishRun(db: D1Database, id: string, status: string, found: number): Promise<void> {
   await db.prepare("UPDATE scan_runs SET status = ?, found = ? WHERE id = ?").bind(status, found, id).run();
+}
+
+// ---------- Етап 2: звіти ----------
+
+/** Створює код звіту, якщо ще немає. Ідемпотентно. */
+export async function ensureReport(db: D1Database, businessId: string): Promise<string> {
+  await db.prepare("INSERT OR IGNORE INTO reports (token, business_id) VALUES (?, ?)").bind(newToken(), businessId).run();
+  const r = await db.prepare("SELECT token FROM reports WHERE business_id = ?").bind(businessId).first<{ token: string }>();
+  return r!.token;
+}
+
+export async function getReport(db: D1Database, token: string): Promise<{ businessId: string; d: Diag; checkedAt: string } | null> {
+  if (!/^[a-z0-9]{8,32}$/.test(token)) return null;
+  const r = await db.prepare(`SELECT r.business_id, d.problems, d.contacts, d.outdated_score, d.competitor_present, d.reachable, d.offer, d.checked_at
+    FROM reports r JOIN diagnoses d ON d.business_id = r.business_id WHERE r.token = ?`).bind(token).first<Record<string, any>>();
+  if (!r) return null;
+  return {
+    businessId: r.business_id,
+    checkedAt: r.checked_at,
+    d: { businessId: r.business_id, problems: JSON.parse(r.problems), contacts: JSON.parse(r.contacts), outdatedScore: r.outdated_score,
+      competitorPresent: !!r.competitor_present, reachable: !!r.reachable, offer: r.offer },
+  };
+}
+
+export async function markReport(db: D1Database, token: string, kind: "view" | "interest"): Promise<void> {
+  const sql = kind === "view"
+    ? "UPDATE reports SET views = views + 1, last_viewed = datetime('now') WHERE token = ?"
+    : "UPDATE reports SET interest_at = COALESCE(interest_at, datetime('now')) WHERE token = ?";
+  await db.prepare(sql).bind(token).run();
+}
+
+/** Відписка: у стоп-лист ідуть усі email, телефони і домен бізнесу. */
+export async function suppressBusiness(db: D1Database, biz: { id: string; website?: string }, d: Diag): Promise<number> {
+  const values = new Set<string>([`biz:${biz.id}`, ...d.contacts.emails, ...d.contacts.phones]);
+  if (biz.website) {
+    try { values.add("domain:" + new URL(/^https?:/i.test(biz.website) ? biz.website : `http://${biz.website}`).host.replace(/^www\./, "")); } catch { /* ignore */ }
+  }
+  const stmt = db.prepare("INSERT OR IGNORE INTO suppression (value, reason) VALUES (?, 'optout')");
+  await db.batch([...values].map((v) => stmt.bind(v)));
+  return values.size;
 }
