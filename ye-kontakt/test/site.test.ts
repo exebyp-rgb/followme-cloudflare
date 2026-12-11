@@ -28,8 +28,14 @@ describe("analyzeSite", () => {
     expect(codes(d)).toContain("site_down");
     expect(d.offer).toBe("quick_fix");
   });
-  it("no website, no phone", () => {
-    const d = analyzeSite(biz({ website: undefined }), null, NOW);
+  it("osm: missing data is not a problem", () => {
+    expect(analyzeSite(biz({ website: undefined }), null, NOW).problems).toEqual([]);
+  });
+  it.each([[530, "domain_dead"], [526, "ssl_invalid"], [522, "site_down"]])("cloudflare status %i → %s", (status, code) => {
+    expect(codes(analyzeSite(biz(), site("", { status }), NOW))).toContain(code);
+  });
+  it("no website, no phone (google)", () => {
+    const d = analyzeSite(biz({ website: undefined, source: "google" }), null, NOW);
     expect(codes(d)).toEqual(["no_phone_listed", "no_website"]);
     expect(d.reachable).toBe(false);
   });

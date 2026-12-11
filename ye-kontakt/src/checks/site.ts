@@ -123,10 +123,19 @@ export function analyzeSite(biz: Business, site: SiteFetch | null, now = new Dat
   const contacts = mergeContacts(siteContacts, biz);
   const website = firstUrl(biz.website);
 
+  // OSM неповний: відсутність сайту/телефону там нічого не доводить — не вигадуємо проблем.
+  const absenceKnown = biz.source !== "osm";
   if (!website) {
-    add({ code: "no_website", severity: 2, text: "Немає сайту чи сторінки, де клієнт може одразу записатися", fixableByUs: true });
+    if (absenceKnown) add({ code: "no_website", severity: 2, text: "Немає сайту чи сторінки, де клієнт може одразу записатися", fixableByUs: true });
   } else if (!site || site.status === 0) {
     add({ code: "site_down", severity: 3, text: "Сайт не відкривається — клієнти бачать помилку", fixableByUs: false });
+  } else if (site.status === 530) {
+    // Cloudflare Workers: 530/1016 = домен не резолвиться
+    add({ code: "domain_dead", severity: 3, text: "Адреса сайту з карт більше не працює — домен не відкривається", fixableByUs: true });
+  } else if (site.status === 526 || site.status === 525) {
+    add({ code: "ssl_invalid", severity: 3, text: "Сертифікат безпеки сайту недійсний — браузер лякає клієнтів попередженням", fixableByUs: false });
+  } else if (site.status >= 520 && site.status <= 524) {
+    add({ code: "site_down", severity: 3, text: "Сайт не відповідає — клієнти бачать помилку", fixableByUs: false });
   } else if (site.status >= 500) {
     add({ code: "site_error", severity: 3, text: `Сайт віддає помилку ${site.status}`, fixableByUs: false });
   } else if (site.status === 404 || site.status === 410) {
@@ -192,7 +201,7 @@ export function analyzeSite(biz: Business, site: SiteFetch | null, now = new Dat
   if (biz.hasHours === false) {
     add({ code: "no_hours", severity: 2, text: "На картах не вказано години роботи", fixableByUs: true });
   }
-  if ((siteOk || !website) && !splitPhones(biz.phone).length && !siteContacts.phones.length) {
+  if (absenceKnown && (siteOk || !website) && !splitPhones(biz.phone).length && !siteContacts.phones.length) {
     add({ code: "no_phone_listed", severity: 3, text: "Ні на картах, ні на сайті немає телефону", fixableByUs: true });
   }
 
