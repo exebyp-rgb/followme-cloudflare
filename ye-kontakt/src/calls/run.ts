@@ -3,7 +3,7 @@ import { isSuppressed } from "../outreach/forms";
 import { normalizeUaPhone } from "../checks/contacts";
 import { buildCallPlan, CALL_TOOLS, isCallWindow } from "./script";
 import { callAction, sipHeader, verifyWebhook, OPENAI } from "./openai";
-import { originate, ProviderNotConfigured, type OriginateEnv } from "./originate";
+import { originate, providerConfigured, ProviderNotConfigured, type OriginateEnv } from "./originate";
 
 export interface CallEnv extends OriginateEnv {
   DB: D1Database;
@@ -38,8 +38,9 @@ export async function runCallJob(env: CallEnv, businessId: string, dryRun: boole
   const rep = await getReport(env.DB, token);
   if (!rep) return "no_diagnosis";
   if (await isSuppressed(env.DB, biz, rep.d)) return "suppressed";
-  const phone = [...rep.d.contacts.phones, biz.phone ?? ""].map((p) => normalizeUaPhone(p)).find((p) => p && /^\+380\d{9}$/.test(p));
+  const phone = [biz.phone ?? "", ...rep.d.contacts.phones].map((p) => normalizeUaPhone(p)).find((p) => p && /^\+380\d{9}$/.test(p));
   if (!phone) return "no_phone";
+  if (await env.DB.prepare("SELECT 1 FROM suppression WHERE value IN (?, ?) LIMIT 1").bind(phone, `phone:${phone}`).first()) return "suppressed";
   const plan = buildCallPlan(biz, rep.d);
   if (!plan) return "no_teaser";
 
@@ -50,6 +51,7 @@ export async function runCallJob(env: CallEnv, businessId: string, dryRun: boole
   }
   if (env.CALLS_ENABLED !== "1") return "calls_disabled";
   if (!isCallWindow(now)) return "outside_window";
+  if (!providerConfigured(env)) return "no_provider"; // нічого не записуємо — бізнес не «згорає»
   // унікальний індекс гарантує один реальний дзвінок навіть при гонці
   const ins = await env.DB.prepare("INSERT OR IGNORE INTO calls (id, business_id, phone, status, instructions) VALUES (?, ?, ?, 'dialing', ?)")
     .bind(id, businessId, phone, plan.instructions).run();
@@ -75,8 +77,13 @@ export async function handleOpenAIWebhook(req: Request, env: CallEnv, ctx: { wai
   if (ev.type !== "realtime.call.incoming" || !ev.data?.call_id) return new Response("ignored");
   const callId = ev.data.call_id;
   const ref = sipHeader(ev.data, "X-YK-Ref");
-  const row = ref ? await env.DB.prepare("SELECT id, instructions, status FROM calls WHERE id = ?").bind(ref).first<{ id: string; instructions: string; status: string }>() : null;
-  if (!row || row.status !== "dialing" || env.CALLS_ENABLED !== "1") {
+  const row = ref ? await env.DB.prepare("SELECT id, instructions, status, openai_call_id FROM calls WHERE id = ?").bind(ref).first<{ id: string; instructions: string; status: string; openai_call_id: string | null }>() : null;
+  if (row && row.openai_call_id === callId) return new Response("duplicate"); // повтор вебхука — нічого не чіпаємо
+  // атомарно забираємо дзвінок: лише свіжий (≤3 хв) і лише один раз
+  const claimed = row && env.CALLS_ENABLED === "1"
+    ? (await env.DB.prepare("UPDATE calls SET status = 'accepting', openai_call_id = ?, updated_at = datetime('now') WHERE id = ? AND status = 'dialing' AND created_at > datetime('now', '-3 minutes')").bind(callId, row.id).run()).meta.changes
+    : 0;
+  if (!row || !claimed) {
     ctx.waitUntil(callAction(env.OPENAI_API_KEY, callId, "reject", { status_code: 603 }, f, 1).catch(() => {}));
     return new Response("rejected");
   }
@@ -90,21 +97,30 @@ export async function handleOpenAIWebhook(req: Request, env: CallEnv, ctx: { wai
   }, f);
   if (!res.ok) {
     const reason = `accept ${res.status}: ${(await res.text().catch(() => "")).slice(0, 200)}`;
-    await setCall(env.DB, row.id, { status: "failed", reason, openai_call_id: callId });
+    await setCall(env.DB, row.id, { status: "failed", reason });
     await recordError(env.DB, "call_accept", row.id, 1, reason, true);
     return new Response("accept failed");
   }
-  await setCall(env.DB, row.id, { status: "in_call", openai_call_id: callId });
-  if (env.CALL_SESSION) {
+  await setCall(env.DB, row.id, { status: "in_call" });
+  const key = env.OPENAI_API_KEY;
+  const abort = async (why: string) => {
+    await callAction(key, callId, "hangup", {}, f, 1).catch(() => {});
+    await setCall(env.DB, row.id, { status: "failed", reason: why });
+  };
+  // без sideband ШІ не може записати відмову — тоді краще одразу покласти трубку
+  if (!env.CALL_SESSION) ctx.waitUntil(abort("no_session_binding"));
+  else {
     const stub = env.CALL_SESSION.get(env.CALL_SESSION.idFromName(row.id));
-    ctx.waitUntil(stub.fetch("https://do/start", { method: "POST", body: JSON.stringify({ ref: row.id, callId }) }));
+    ctx.waitUntil(stub.fetch("https://do/start", { method: "POST", body: JSON.stringify({ ref: row.id, callId }) })
+      .then((r) => (r.ok ? undefined : abort(`sideband ${r.status}`)))
+      .catch((e) => abort(`sideband ${String(e).slice(0, 100)}`)));
   }
   return new Response("accepted");
 }
 
 /** Що робить кожен інструмент ШІ. Повертає текст для моделі. */
 export async function applyTool(env: CallEnv, ref: string, name: string): Promise<string> {
-  const row = await env.DB.prepare("SELECT business_id FROM calls WHERE id = ?").bind(ref).first<{ business_id: string }>();
+  const row = await env.DB.prepare("SELECT business_id, phone FROM calls WHERE id = ?").bind(ref).first<{ business_id: string; phone: string }>();
   if (!row) return "unknown call";
   if (name === "record_consent") {
     await setCall(env.DB, ref, { outcome: "consent", consent_at: new Date().toISOString() });
@@ -113,6 +129,7 @@ export async function applyTool(env: CallEnv, ref: string, name: string): Promis
   if (name === "opt_out") {
     const biz = await getBusiness(env.DB, row.business_id).catch(() => null);
     const rep = await getReport(env.DB, await ensureReport(env.DB, row.business_id)).catch(() => null);
+    await env.DB.prepare("INSERT OR IGNORE INTO suppression (value, reason) VALUES (?, 'optout_call')").bind(`phone:${row.phone}`).run();
     await suppressBusiness(env.DB, biz, row.business_id, rep?.d ?? null);
     await setCall(env.DB, ref, { outcome: "refused" });
     return "ok, will not call again";
@@ -145,7 +162,8 @@ export class CallSession {
     const ws = resp.webSocket;
     if (!ws) {
       await recordError(this.env.DB, "call_sideband", ref, 1, `ws ${resp.status}`, true);
-      return new Response("no ws", { status: 502 });
+      await this.state.storage.deleteAlarm();
+      return new Response("no ws", { status: 502 }); // викликач покладе трубку
     }
     ws.accept();
     this.ws = ws;
@@ -156,20 +174,32 @@ export class CallSession {
     return new Response("started");
   }
 
+  private pendingReply = false;
+  private seen = new Set<string>();
+
   private async onMessage(raw: string) {
-    let ev: { type?: string; name?: string; call_id?: string; arguments?: string };
+    let ev: { type?: string; name?: string; call_id?: string; arguments?: string; item?: { type?: string; name?: string; call_id?: string; arguments?: string } };
     try { ev = JSON.parse(raw); } catch { return; }
-    if (ev.type !== "response.function_call_arguments.done" || !ev.name) return;
-    if (ev.name === "end_call") {
+    if (ev.type === "response.done" && this.pendingReply) {
+      this.pendingReply = false;
+      this.ws?.send(JSON.stringify({ type: "response.create" }));
+      return;
+    }
+    // виклик інструмента: беремо з будь-якої з двох подій, без повторів
+    const fc = ev.type === "response.function_call_arguments.done" ? ev
+      : ev.type === "response.output_item.done" && ev.item?.type === "function_call" ? ev.item : null;
+    if (!fc?.name || !fc.call_id || this.seen.has(fc.call_id)) return;
+    this.seen.add(fc.call_id);
+    if (fc.name === "end_call") {
       let reason = "done";
-      try { reason = (JSON.parse(ev.arguments || "{}") as { reason?: string }).reason ?? "done"; } catch { /* ignore */ }
+      try { reason = (JSON.parse(fc.arguments || "{}") as { reason?: string }).reason ?? "done"; } catch { /* ignore */ }
       if (reason === "no_answer") await setCall(this.env.DB, this.ref, { outcome: "no_answer" });
       await this.state.storage.setAlarm(Date.now() + 5_000); // дати договорити прощання
       return;
     }
-    const output = await applyTool(this.env, this.ref, ev.name);
-    this.ws?.send(JSON.stringify({ type: "conversation.item.create", item: { type: "function_call_output", call_id: ev.call_id, output } }));
-    this.ws?.send(JSON.stringify({ type: "response.create" }));
+    const output = await applyTool(this.env, this.ref, fc.name);
+    this.ws?.send(JSON.stringify({ type: "conversation.item.create", item: { type: "function_call_output", call_id: fc.call_id, output } }));
+    this.pendingReply = true; // нова відповідь — лише після завершення поточної
   }
 
   async alarm() {
@@ -179,10 +209,16 @@ export class CallSession {
     if (this.callId && this.env.OPENAI_API_KEY) await callAction(this.env.OPENAI_API_KEY, this.callId, "hangup", {}, fetch, 1).catch(() => {});
     try { this.ws?.close(1000, "end"); } catch { /* ignore */ }
     await this.finish("done");
+    await this.state.storage.deleteAll();
   }
 
   private async finish(status: string) {
     if (!this.ref) return;
-    await this.env.DB.prepare("UPDATE calls SET status = ?, updated_at = datetime('now') WHERE id = ? AND status = 'in_call'").bind(status, this.ref).run();
+    await this.env.DB.prepare("UPDATE calls SET status = ?, updated_at = datetime('now') WHERE id = ? AND status IN ('in_call', 'accepting')").bind(status, this.ref).run();
   }
+}
+
+/** Нічне прибирання: завислі дзвінки не лишаються «живими». */
+export async function sweepCalls(db: D1Database): Promise<void> {
+  await db.prepare("UPDATE calls SET status = 'failed', reason = COALESCE(reason, 'stale'), updated_at = datetime('now') WHERE status IN ('dialing', 'accepting', 'in_call') AND updated_at < datetime('now', '-15 minutes')").run();
 }

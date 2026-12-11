@@ -4,7 +4,7 @@ import { dedupeKey, nicheReport } from "./ranking";
 import { getBusiness, getReport, getReportRef, listInterest, markReport, recordError, suppressBusiness } from "./db";
 import { renderOptoutConfirm, renderReport, renderSimple } from "./report/page";
 import type { Diagnosis } from "./types";
-import { handleOpenAIWebhook, runCallJob } from "./calls/run";
+import { handleOpenAIWebhook, runCallJob, sweepCalls } from "./calls/run";
 export { CallSession } from "./calls/run";
 
 const json = (data: unknown, status = 200) =>
@@ -142,8 +142,8 @@ export default {
       const limit = Math.min(Math.max(Number(b.limit) || 10, 1), dryRun ? 50 : 5);
       const { results } = await env.DB.prepare(`SELECT d.business_id FROM diagnoses d JOIN businesses b ON b.id = d.business_id
         WHERE d.offer != 'none' AND (?1 IS NULL OR b.niche = ?1)
-          AND NOT EXISTS (SELECT 1 FROM calls c WHERE c.business_id = d.business_id)
-        ORDER BY d.outdated_score DESC LIMIT ?2`).bind(b.niche ?? null, limit * 3).all<{ business_id: string }>();
+          AND NOT EXISTS (SELECT 1 FROM calls c WHERE c.business_id = d.business_id AND (?3 = 1 OR c.status != 'dry_run'))
+        ORDER BY d.outdated_score DESC LIMIT ?2`).bind(b.niche ?? null, limit * 3, dryRun ? 1 : 0).all<{ business_id: string }>();
       const out: Record<string, string> = {};
       let made = 0;
       for (const r of results) {
@@ -151,7 +151,7 @@ export default {
         const res = await runCallJob(env, r.business_id, dryRun).catch((e) => `error: ${String(e).slice(0, 120)}`);
         out[r.business_id] = res;
         if (res === "dry_run" || res === "dialing") made++;
-        if (res === "calls_disabled" || res === "outside_window") break;
+        if (res === "calls_disabled" || res === "outside_window" || res === "no_provider") break;
       }
       return json({ dryRun, made, results: out });
     }
@@ -169,6 +169,7 @@ export default {
 
   /** Щоночі: OSM для всіх ніш×міст (ідемпотентно — повтор у той самий день пропускається). */
   async scheduled(_e: ScheduledController, env: Env): Promise<void> {
+    await sweepCalls(env.DB).catch(() => {});
     await enqueue(env, discoverJobs(NICHES.map((n) => n.code), CITIES, env.GOOGLE_PLACES_KEY ? ["osm", "google"] : ["osm"]));
   },
 

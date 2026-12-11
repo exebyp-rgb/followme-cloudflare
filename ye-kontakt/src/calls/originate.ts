@@ -5,6 +5,8 @@
  */
 export interface OriginateEnv { SIP_PROVIDER?: string; OPENAI_PROJECT_ID?: string }
 
+export const providerConfigured = (env: OriginateEnv) => ["zadarma", "binotel"].includes(env.SIP_PROVIDER ?? "") && false; // увімкнеться з адаптером
+
 export class ProviderNotConfigured extends Error {}
 
 export async function originate(env: OriginateEnv, to: string, ref: string, _f: typeof fetch = fetch): Promise<void> {
