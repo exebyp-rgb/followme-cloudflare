@@ -187,3 +187,17 @@ describe("stage 2 re-review", () => {
     expect(f.writes.some((w) => w.startsWith("UPDATE reports"))).toBe(false);
   });
 });
+
+import { renderDemo, renderDemoDone } from "../src/report/demo";
+describe("demo booking page", () => {
+  it("has name, call/viber/route, 7 days, no-JS form; done page stores nothing", () => {
+    const h = renderDemo({ ...biz, phone: "+380671234567" } as any, d(), "abc12345", new Date("2026-12-11T10:00:00Z"));
+    expect(h).toContain("tel:+380671234567");
+    expect(h).toContain("viber://chat?number=%2B380671234567");
+    expect(h).toContain("google.com/maps/search");
+    expect(h).toContain('action="/p/abc12345/book"');
+    expect((h.match(/name="day"[\s\S]*?<\/select>/)![0].match(/<option/g) ?? []).length).toBe(7);
+    expect(h).not.toContain("<script");
+    expect(renderDemoDone(biz as any, "abc12345")).toContain("/r/abc12345");
+  });
+});

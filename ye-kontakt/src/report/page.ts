@@ -1,6 +1,7 @@
 import type { Business, Diagnosis, SocialKind } from "../types";
 import { has as hasText, t } from "../texts";
 import { painHtml, planHtml } from "./pain";
+import { demoTeaserHtml } from "./demo";
 
 export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
@@ -96,6 +97,7 @@ footer{color:var(--mut);font-size:13px}footer a{color:var(--mut)}
 ${sell ? painHtml(biz, d, esc) : ""}
 <section><h2>${esc(t("report.found.title"))}</h2><ul>${problemsHtml}</ul></section>
 <section><h2>${esc(t("report.channels.title"))}</h2>${channelsHtml}</section>
+${sell ? demoTeaserHtml(token) : ""}
 ${sell ? planHtml(token, esc) : ""}
 <footer>
 <p>Перевірку зроблено автоматичною програмою за публічними даними вашого сайту та карт (Google, OpenStreetMap). ${who}</p>

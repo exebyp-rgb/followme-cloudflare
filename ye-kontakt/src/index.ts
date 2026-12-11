@@ -3,6 +3,7 @@ import { handleBatch, type Env, type Job } from "./pipeline/jobs";
 import { dedupeKey, nicheReport } from "./ranking";
 import { getBusiness, getReport, getReportRef, listInterest, markReport, recordError, suppressBusiness } from "./db";
 import { renderOptoutConfirm, renderReport, renderSimple } from "./report/page";
+import { renderDemo, renderDemoDone } from "./report/demo";
 import type { Diagnosis } from "./types";
 import { t } from "./texts";
 import { handleOpenAIWebhook, runCallJob, sweepCalls } from "./calls/run";
@@ -48,7 +49,8 @@ const html = (body: string, status = 200) =>
 async function publicRoutes(req: Request, url: URL, env: Env): Promise<Response | null> {
   const r = url.pathname.match(/^\/r\/([a-z0-9]{8,32})(\/interest)?\/?$/);
   const o = url.pathname.match(/^\/optout\/([a-z0-9]{8,32})\/?$/);
-  if (!r && !o) return null;
+  const pg = url.pathname.match(/^\/p\/([a-z0-9]{8,32})(\/book)?\/?$/);
+  if (!r && !o && !pg) return null;
   const method = req.method === "HEAD" ? "GET" : req.method;
 
   if (o) {
@@ -61,6 +63,16 @@ async function publicRoutes(req: Request, url: URL, env: Env): Promise<Response 
     const rep = await getReport(env.DB, o[1]).catch(() => null);
     await suppressBusiness(env.DB, biz, ref.businessId, rep?.d ?? null);
     return html(renderSimple("Готово", "Ми більше не надсилатимемо вам повідомлень щодо цього бізнесу. Вибачте за турботу."));
+  }
+
+  if (pg) {
+    // Демо-сторінка запису: нічого не зберігає і нікому не надсилає
+    const rep = await getReport(env.DB, pg[1]);
+    const biz = rep ? await getBusiness(env.DB, rep.businessId) : null;
+    if (!rep || !biz) return html(renderSimple("Сторінку не знайдено", "Можливо, посилання застаріло."), 404);
+    if (!pg[2] && method === "GET") return html(renderDemo(biz, rep.d, pg[1]));
+    if (pg[2] && method === "POST") return html(renderDemoDone(biz, pg[1]));
+    return html(renderSimple("Помилка", "Невідома дія."), 405);
   }
 
   const token = r![1];
