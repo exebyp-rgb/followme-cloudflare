@@ -9,12 +9,16 @@ export type Kind = "name" | "email" | "phone" | "message" | "subject" | "other";
 
 const has = (f: FieldInfo, re: RegExp) => re.test(`${f.name} ${f.id} ${f.placeholder} ${f.label}`);
 
+/** Обов'язкове поле: атрибут required або зірочка в підписі/плейсхолдері. */
+export const isRequired = (f: FieldInfo) => f.required || /\*\s*$|\*\s*:/.test(`${f.label}`) || /\*\s*$/.test(f.placeholder);
+
 export function classifyField(f: FieldInfo): Kind {
   if (f.tag === "textarea") return "message";
   if (f.type === "email" || has(f, /e-?mail|пошт|почт/i)) return "email";
   if (f.type === "tel" || has(f, /phone|tel\b|телеф|номер/i)) return "phone";
   if (has(f, /subject|тема/i)) return "subject";
-  if (has(f, /message|comment|коментар|повідомл|сообщ|питання|вопрос|text/i)) return "message";
+  // однорядкове поле під текст не годиться для листа — лише textarea
+  if (has(f, /message|comment|коментар|повідомл|сообщ|питання|вопрос|text/i)) return "other";
   if (has(f, /name|ім.?я|имя|піб|фіо/i)) return "name";
   return "other";
 }
@@ -33,13 +37,16 @@ export function planForm(forms: FormInfo[]): PlanResult {
   let lastReason = "no_form";
   for (const f of forms) {
     if (/search/i.test(`${f.role} ${f.cls} ${f.action}`)) continue;
+    // відгуки, вакансії, пропозиції постачальників, завантаження файлів — не форма для власника
+    if (f.fields.some((x) => x.type === "file")) { lastReason = "file_upload_form"; continue; }
+    if (/відгук|отзыв|review|ваканс|резюме|постачальник|поставщик|партнер/i.test(`${f.text} ${f.fields.map((x) => x.placeholder + " " + x.label).join(" ")}`)) { lastReason = "not_owner_form"; continue; }
     const fields = f.fields.filter((x) => x.visible && !SKIP_TYPES.has(x.type) && x.tag !== "select");
     if (fields.some((x) => x.type === "password")) continue;
     const kinds = fields.map((x) => ({ x, k: classifyField(x) }));
     if (!kinds.some((k) => k.k === "message")) { lastReason = "no_message_field"; continue; }
-    const reqPhone = kinds.some((k) => k.k === "phone" && k.x.required);
+    const reqPhone = kinds.some((k) => k.k === "phone" && isRequired(k.x));
     if (reqPhone) { lastReason = "phone_required"; continue; }
-    const reqOther = kinds.some((k) => k.k === "other" && k.x.required);
+    const reqOther = kinds.some((k) => k.k === "other" && isRequired(k.x));
     if (reqOther) { lastReason = "unknown_required_field"; continue; }
     // обов'язкові select/checkbox (згода на обробку даних тощо) — не ставимо галочок за людину
     if (f.fields.some((x) => x.required && x.visible && (x.tag === "select" || x.type === "checkbox" || x.type === "radio"))) { lastReason = "required_choice"; continue; }

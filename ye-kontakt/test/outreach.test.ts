@@ -67,3 +67,18 @@ describe("kill switch", () => {
     expect(writes).toEqual([["google:1", "skipped", "outreach_disabled", null, null]]);
   });
 });
+
+describe("dry-run lessons (20 STO)", () => {
+  it("supplier-offer form is not for the owner", () => {
+    expect(planForm([form([F({ name: "n" }), F({ type: "email" }), F({ placeholder: "Пропозиції від постачальників" }), F({ tag: "textarea" })])]).ok).toBe(false);
+  });
+  it("review form with photo upload is skipped", () => {
+    expect(planForm([form([F({ name: "name" }), F({ type: "file", placeholder: "Ваше фото" }), F({ tag: "textarea" })])])).toEqual({ ok: false, reason: "file_upload_form" });
+  });
+  it("asterisk in label means required", () => {
+    expect(planForm([form([F({ type: "tel", label: "Номер телефона:*" }), F({ tag: "textarea" })])])).toEqual({ ok: false, reason: "phone_required" });
+  });
+  it("single-line 'message' input is not a message field", () => {
+    expect(planForm([form([F({ name: "message" })])])).toEqual({ ok: false, reason: "no_message_field" });
+  });
+});
