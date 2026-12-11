@@ -20,7 +20,7 @@ const SCENE: Record<string, string> = {
   no_messenger: "Клієнт не любить дзвонити — хоче просто написати у Viber. Кнопки немає, і він пише тому, у кого вона є.",
 };
 
-const fmt = (n: number) => n.toLocaleString("uk-UA").replace(/ /g, " ");
+const fmt = (n: number) => n.toLocaleString("uk-UA").replace(/\s/g, "\u00a0");
 
 export interface Pain { scene: string; check: [number, number]; perYear: number }
 
