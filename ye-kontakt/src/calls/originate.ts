@@ -1,18 +1,45 @@
 /**
- * Вихідний дзвінок через SIP-провайдера: провайдер набирає бізнес і з'єднує з
- * sip:<OPENAI_PROJECT_ID>@sip.api.openai.com;transport=tls, передаючи заголовок X-YK-Ref.
- * Реалізація з'явиться, коли номер схвалять (Zadarma / Binotel / інший).
+ * Вихідний дзвінок через SIP-провайдера.
+ * Zadarma: GET /v1/request/callback/?from=<внутрішній номер АТС, переадресований на
+ * sip:<OPENAI_PROJECT_ID>@sip.api.openai.com;transport=tls>&to=<клієнт>&predicted=1
+ * (predicted — спершу дзвонимо клієнту, з'єднуємо після відповіді). ПЕРЕВІРИТИ тестом на свій мобільний.
  */
-export interface OriginateEnv { SIP_PROVIDER?: string; OPENAI_PROJECT_ID?: string }
+import { createHash, createHmac } from "node:crypto";
 
-export const providerConfigured = (env: OriginateEnv) => ["zadarma", "binotel"].includes(env.SIP_PROVIDER ?? "") && false; // увімкнеться з адаптером
+export interface OriginateEnv {
+  SIP_PROVIDER?: string;
+  OPENAI_PROJECT_ID?: string;
+  ZADARMA_KEY?: string;
+  ZADARMA_SECRET?: string;
+  /** внутрішній номер / SIP АТС Zadarma, що переадресує на OpenAI */
+  ZADARMA_FROM?: string;
+  /** номер, який бачить клієнт */
+  ZADARMA_CALLER_ID?: string;
+}
+
+export const providerConfigured = (env: OriginateEnv) =>
+  env.SIP_PROVIDER === "zadarma" && !!env.ZADARMA_KEY && !!env.ZADARMA_SECRET && !!env.ZADARMA_FROM;
 
 export class ProviderNotConfigured extends Error {}
 
-export async function originate(env: OriginateEnv, to: string, ref: string, _f: typeof fetch = fetch): Promise<void> {
-  switch (env.SIP_PROVIDER) {
-    // case "zadarma": return zadarma(env, to, ref, f);
-    default:
-      throw new ProviderNotConfigured(`SIP provider not configured (${env.SIP_PROVIDER ?? "none"}) for ${ref}→${to}`);
-  }
+/** PHP http_build_query (RFC1738): пробіл → +. */
+const enc = (s: string) => encodeURIComponent(s).replace(/%20/g, "+").replace(/[!'()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
+
+/** Підпис Zadarma: base64( hex( HMAC-SHA1(method + params + md5(params), secret) ) ), params відсортовані за ключем. */
+export function zadarmaSign(method: string, params: Record<string, string>, secret: string): { query: string; signature: string } {
+  const query = Object.keys(params).sort().map((k) => `${enc(k)}=${enc(params[k])}`).join("&");
+  const md5 = createHash("md5").update(query).digest("hex");
+  const mac = createHmac("sha1", secret).update(method + query + md5).digest("hex");
+  return { query, signature: Buffer.from(mac).toString("base64") };
+}
+
+export async function originate(env: OriginateEnv, to: string, ref: string, f: typeof fetch = fetch): Promise<void> {
+  if (!providerConfigured(env)) throw new ProviderNotConfigured(`SIP provider not configured (${env.SIP_PROVIDER ?? "none"}) for ${ref}`);
+  const method = "/v1/request/callback/";
+  const params: Record<string, string> = { from: env.ZADARMA_FROM!, to: to.replace(/^\+/, ""), predicted: "1" };
+  if (env.ZADARMA_CALLER_ID) params.sip = env.ZADARMA_CALLER_ID;
+  const { query, signature } = zadarmaSign(method, params, env.ZADARMA_SECRET!);
+  const res = await f(`https://api.zadarma.com${method}?${query}`, { headers: { authorization: `${env.ZADARMA_KEY}:${signature}` } });
+  const text = await res.text().catch(() => "");
+  if (!res.ok || !/"status"\s*:\s*"success"/.test(text)) throw new Error(`zadarma ${res.status}: ${text.slice(0, 200)}`);
 }

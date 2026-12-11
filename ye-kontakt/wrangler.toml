@@ -45,7 +45,9 @@ REPLY_EMAIL = "help@replyme.art"
 OUTREACH_ENABLED = "0"
 # Реальні дзвінки вимкнено, поки нема номера, провайдера і твого «дзвони»
 CALLS_ENABLED = "0"
-OPENAI_REALTIME_MODEL = "gpt-realtime"
+OPENAI_REALTIME_MODEL = "gpt-realtime-2.1-mini"
+SIP_PROVIDER = "zadarma"
+OPENAI_PROJECT_ID = "proj_nFw9MAgYysaSXKbFlfUjVI7R"
 OPENAI_VOICE = "marin"
 
 # Справжній браузер для форм

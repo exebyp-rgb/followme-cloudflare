@@ -1,7 +1,7 @@
 import type { Business } from "../types";
 import { nicheByCode } from "../niches";
 import { runFormJob } from "../outreach/forms";
-import { runCallJob, type CallEnv } from "../calls/run";
+import { runCallJob, runTestCall, type CallEnv } from "../calls/run";
 import { fetchOsm } from "../sources/osm";
 import { fetchGoogle } from "../sources/google";
 import { analyzeSite, fetchSiteChecked, firstUrl } from "../checks/site";
@@ -29,7 +29,8 @@ export type Job =
   | { type: "discover"; source: "osm" | "google"; niche: string; city: string; day: string }
   | { type: "diagnose"; businessId: string; force?: boolean }
   | { type: "form"; businessId: string; dryRun: boolean }
-  | { type: "call"; businessId: string; dryRun: boolean };
+  | { type: "call"; businessId: string; dryRun: boolean }
+  | { type: "call_test"; phone: string };
 
 export const MAX_ATTEMPTS = 3;
 export const RECHECK_DAYS = 7;
@@ -37,6 +38,7 @@ export const RECHECK_DAYS = 7;
 /** Обробляє одну задачу. Кидає виняток → черга повторить. */
 export async function runJob(job: Job, env: Env, deps = { fetch: fetch as typeof fetch }): Promise<void> {
   if (job.type === "form") return runFormJob(env, job.businessId, job.dryRun !== false);
+  if (job.type === "call_test") { await recordError(env.DB, "call_test", job.phone, 1, await runTestCall(env, job.phone), false); return; }
   if (job.type === "call") { await runCallJob(env, job.businessId, job.dryRun !== false); return; }
   if (job.type === "discover") {
     const niche = nicheByCode(job.niche);
@@ -79,7 +81,7 @@ export async function runJob(job: Job, env: Env, deps = { fetch: fetch as typeof
 }
 
 function refOf(job: Job): string {
-  return job.type === "discover" ? `${job.source}:${job.niche}:${job.city}` : `${job.type}:${job.businessId}`;
+  return job.type === "discover" ? `${job.source}:${job.niche}:${job.city}` : job.type === "call_test" ? "call_test" : `${job.type}:${job.businessId}`;
 }
 
 /** Споживач черги: кожне повідомлення ізольоване, backoff 30с → 2хв → 8хв, потім фінальна помилка. */

@@ -1,7 +1,7 @@
 import { ensureReport, getBusiness, getReport, recordError, suppressBusiness } from "../db";
 import { isSuppressed } from "../outreach/forms";
 import { normalizeUaPhone } from "../checks/contacts";
-import { buildCallPlan, CALL_TOOLS, isCallWindow } from "./script";
+import { buildCallPlan, CALL_TOOLS, INBOUND_INSTRUCTIONS, isCallWindow } from "./script";
 import { callAction, sipHeader, verifyWebhook, OPENAI } from "./openai";
 import { originate, providerConfigured, ProviderNotConfigured, type OriginateEnv } from "./originate";
 
@@ -52,6 +52,8 @@ export async function runCallJob(env: CallEnv, businessId: string, dryRun: boole
   if (env.CALLS_ENABLED !== "1") return "calls_disabled";
   if (!isCallWindow(now)) return "outside_window";
   if (!providerConfigured(env)) return "no_provider"; // нічого не записуємо — бізнес не «згорає»
+  // по одному дзвінку за раз: так вебхук однозначно знаходить, чий це дзвінок
+  if (await env.DB.prepare("SELECT 1 FROM calls WHERE status IN ('dialing', 'accepting', 'in_call') AND updated_at > datetime('now', '-5 minutes') LIMIT 1").first()) return "busy";
   // унікальний індекс гарантує один реальний дзвінок навіть при гонці
   const ins = await env.DB.prepare("INSERT OR IGNORE INTO calls (id, business_id, phone, status, instructions) VALUES (?, ?, ?, 'dialing', ?)")
     .bind(id, businessId, phone, plan.instructions).run();
@@ -67,6 +69,30 @@ export async function runCallJob(env: CallEnv, businessId: string, dryRun: boole
   return "dialing";
 }
 
+export const TEST_BIZ = "manual:owner-test";
+
+/** Тестовий дзвінок на номер власника: та сама розмова, без вікна, вимикача і «один раз». */
+export async function runTestCall(env: CallEnv, phone: string): Promise<string> {
+  if (!/^\+380\d{9}$/.test(phone)) return "bad_phone";
+  if (!providerConfigured(env)) return "no_provider";
+  await env.DB.prepare("INSERT OR IGNORE INTO businesses (id, source, source_id, niche, city, name) VALUES (?, 'manual', 'owner-test', 'car_repair', 'Київ', 'СТО Тест')").bind(TEST_BIZ).run();
+  await env.DB.prepare("DELETE FROM calls WHERE business_id = ? OR (phone = ? AND status != 'dry_run')").bind(TEST_BIZ, phone).run();
+  const biz = { id: TEST_BIZ, source: "manual" as const, sourceId: "owner-test", niche: "car_repair", city: "Київ", name: "СТО Тест" };
+  const plan = buildCallPlan(biz, {
+    businessId: TEST_BIZ, outdatedScore: 0, competitorPresent: false, reachable: true, offer: "quick_fix",
+    contacts: { emails: [], phones: [], socials: {}, booking: [], telephony: [], hasForm: false },
+    problems: [{ code: "no_booking", severity: 3, text: "", fixableByUs: true }],
+  })!;
+  const id = newRef();
+  await env.DB.prepare("INSERT INTO calls (id, business_id, phone, status, instructions) VALUES (?, ?, ?, 'dialing', ?)").bind(id, TEST_BIZ, phone, plan.instructions).run();
+  try { await originate(env, phone, id); } catch (e) {
+    const reason = String((e as Error).message ?? e).slice(0, 300);
+    await setCall(env.DB, id, { status: "failed", reason });
+    return "failed: " + reason;
+  }
+  return "dialing";
+}
+
 /** Вебхук OpenAI: приймає лише наші дзвінки (заголовок X-YK-Ref), решту відхиляє. */
 export async function handleOpenAIWebhook(req: Request, env: CallEnv, ctx: { waitUntil(p: Promise<unknown>): void }, f: typeof fetch = fetch): Promise<Response> {
   const body = await req.text();
@@ -76,14 +102,24 @@ export async function handleOpenAIWebhook(req: Request, env: CallEnv, ctx: { wai
   try { ev = JSON.parse(body); } catch { return new Response("bad json", { status: 400 }); }
   if (ev.type !== "realtime.call.incoming" || !ev.data?.call_id) return new Response("ignored");
   const callId = ev.data.call_id;
+  type Row = { id: string; instructions: string; status: string; openai_call_id: string | null; phone: string; business_id: string };
+  const cols = "SELECT id, instructions, status, openai_call_id, phone, business_id FROM calls";
   const ref = sipHeader(ev.data, "X-YK-Ref");
-  const row = ref ? await env.DB.prepare("SELECT id, instructions, status, openai_call_id FROM calls WHERE id = ?").bind(ref).first<{ id: string; instructions: string; status: string; openai_call_id: string | null }>() : null;
+  let row = ref ? await env.DB.prepare(`${cols} WHERE id = ?`).bind(ref).first<Row>() : null;
+  if (!row) row = await env.DB.prepare(`${cols} WHERE openai_call_id = ?`).bind(callId).first<Row>();
+  if (!row) {
+    // провайдер не передає наш заголовок: беремо свіжий дзвінок за номером з SIP-заголовків, інакше єдиний свіжий
+    const fresh = (await env.DB.prepare(`${cols} WHERE status = 'dialing' AND created_at > datetime('now', '-3 minutes')`).all<Row>()).results;
+    const hdrs = (ev.data.sip_headers ?? []).map((h) => h.value.replace(/\D/g, "")).join(" ");
+    row = fresh.find((r) => hdrs.includes(r.phone.slice(-9))) ?? (fresh.length === 1 ? fresh[0] : null);
+  }
   if (row && row.openai_call_id === callId) return new Response("duplicate"); // повтор вебхука — нічого не чіпаємо
+  if (!row) return acceptInbound(env, ctx, callId, ev.data.sip_headers ?? [], f);
   // атомарно забираємо дзвінок: лише свіжий (≤3 хв) і лише один раз
-  const claimed = row && env.CALLS_ENABLED === "1"
+  const claimed = env.CALLS_ENABLED === "1" || row.business_id === TEST_BIZ
     ? (await env.DB.prepare("UPDATE calls SET status = 'accepting', openai_call_id = ?, updated_at = datetime('now') WHERE id = ? AND status = 'dialing' AND created_at > datetime('now', '-3 minutes')").bind(callId, row.id).run()).meta.changes
     : 0;
-  if (!row || !claimed) {
+  if (!claimed) {
     ctx.waitUntil(callAction(env.OPENAI_API_KEY, callId, "reject", { status_code: 603 }, f, 1).catch(() => {}));
     return new Response("rejected");
   }
@@ -116,6 +152,27 @@ export async function handleOpenAIWebhook(req: Request, env: CallEnv, ctx: { wai
       .catch((e) => abort(`sideband ${String(e).slice(0, 100)}`)));
   }
   return new Response("accepted");
+}
+
+/** Хтось сам дзвонить на наш номер (часто — бізнес передзвонює). Відповідаємо, номер — у журнал. */
+async function acceptInbound(env: CallEnv, ctx: { waitUntil(p: Promise<unknown>): void }, callId: string, headers: Array<{ name: string; value: string }>, f: typeof fetch): Promise<Response> {
+  const from = headers.find((h) => h.name.toLowerCase() === "from")?.value ?? "?";
+  await recordError(env.DB, "inbound_call", from.slice(0, 200), 1, `callId ${callId}`, false).catch(() => false);
+  const res = await callAction(env.OPENAI_API_KEY!, callId, "accept", {
+    type: "realtime",
+    model: env.OPENAI_REALTIME_MODEL || "gpt-realtime",
+    instructions: INBOUND_INSTRUCTIONS,
+    audio: { output: { voice: env.OPENAI_VOICE || "marin" } },
+    tools: CALL_TOOLS.filter((t) => t.name === "end_call"),
+    tool_choice: "auto",
+  }, f);
+  if (!res.ok) return new Response("inbound accept failed");
+  if (env.CALL_SESSION) {
+    const ref = `in:${callId}`;
+    const stub = env.CALL_SESSION.get(env.CALL_SESSION.idFromName(ref));
+    ctx.waitUntil(stub.fetch("https://do/start", { method: "POST", body: JSON.stringify({ ref, callId }) }).catch(() => {}));
+  }
+  return new Response("inbound");
 }
 
 /** Що робить кожен інструмент ШІ. Повертає текст для моделі. */
