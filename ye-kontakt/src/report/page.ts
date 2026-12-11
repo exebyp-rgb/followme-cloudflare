@@ -1,5 +1,5 @@
 import type { Business, Diagnosis, SocialKind } from "../types";
-import { FIXES } from "../offers";
+import { has as hasText, t } from "../texts";
 import { painHtml, planHtml } from "./pain";
 
 export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -24,7 +24,7 @@ export interface Operator {
 
 /** Проблеми, які показуємо власнику: лише з поясненням, без внутрішніх позначок. */
 export function visibleProblems(d: Diagnosis) {
-  return d.problems.filter((p) => FIXES[p.code] && SEV_LABEL[p.severity]).sort((a, b) => b.severity - a.severity);
+  return d.problems.filter((p) => hasText(`fix.${p.code}`) && SEV_LABEL[p.severity]).sort((a, b) => b.severity - a.severity);
 }
 
 /** Дата за Києвом: «2026-12-11 22:30:00» (UTC) → «12.12.2026». */
@@ -52,7 +52,7 @@ export function renderReport(biz: Business, d: Diagnosis, token: string, checked
   const problemsHtml = problems.length
     ? problems.map((p) => {
         const [label, cls] = SEV_LABEL[p.severity];
-        return `<li class="p ${cls}"><span class="tag">${label}</span><b>${esc(p.text)}</b><span class="fix">${esc(FIXES[p.code])}</span></li>`;
+        return `<li class="p ${cls}"><span class="tag">${label}</span><b>${esc(hasText(`problem.${p.code}`) ? t(`problem.${p.code}`) : p.text)}</b><span class="fix">${esc(t(`fix.${p.code}`))}</span></li>`;
       }).join("")
     : `<li class="p ok"><b>Серйозних проблем не знайшли.</b></li>`;
 
@@ -91,11 +91,11 @@ h2{font-size:18px;margin:0 0 12px}ul{list-style:none;margin:0;padding:0}
 footer{color:var(--mut);font-size:13px}footer a{color:var(--mut)}
 </style></head><body><main>
 <div class="brand">Є контакт! <small>— допомагаємо бізнесу не втрачати клієнтів</small></div>
-<h1>${esc(biz.name)}: де губляться ваші клієнти</h1>
+<h1>${esc(t("report.title", { name: biz.name }))}</h1>
 <p class="sub">${esc(place)}${date ? ` · перевірено ${date}` : ""}</p>
 ${sell ? painHtml(biz, d, esc) : ""}
-<section><h2>Що ми знайшли</h2><ul>${problemsHtml}</ul></section>
-<section><h2>Як клієнт може з вами зв'язатися</h2>${channelsHtml}</section>
+<section><h2>${esc(t("report.found.title"))}</h2><ul>${problemsHtml}</ul></section>
+<section><h2>${esc(t("report.channels.title"))}</h2>${channelsHtml}</section>
 ${sell ? planHtml(token, esc) : ""}
 <footer>
 <p>Перевірку зроблено автоматичною програмою за публічними даними вашого сайту та карт (Google, OpenStreetMap). ${who}</p>

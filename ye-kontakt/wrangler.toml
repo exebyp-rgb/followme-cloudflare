@@ -3,6 +3,10 @@ main = "src/index.ts"
 compatibility_date = "2025-11-01"
 compatibility_flags = ["nodejs_compat"]
 
+# Тексти з texts/uk.md збираються перед кожним деплоєм
+[build]
+command = "node scripts/texts.mjs"
+
 # D1 у регіоні EEUR
 [[d1_databases]]
 binding = "DB"

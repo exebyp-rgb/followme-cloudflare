@@ -6,7 +6,10 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "deploy": "wrangler deploy",
-    "db:migrate": "wrangler d1 migrations apply ye_kontakt --remote"
+    "db:migrate": "wrangler d1 migrations apply ye_kontakt --remote",
+    "texts": "node scripts/texts.mjs",
+    "pretest": "node scripts/texts.mjs",
+    "pretypecheck": "node scripts/texts.mjs"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20250101.0",

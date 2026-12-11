@@ -4,6 +4,7 @@ import { dedupeKey, nicheReport } from "./ranking";
 import { getBusiness, getReport, getReportRef, listInterest, markReport, recordError, suppressBusiness } from "./db";
 import { renderOptoutConfirm, renderReport, renderSimple } from "./report/page";
 import type { Diagnosis } from "./types";
+import { t } from "./texts";
 import { handleOpenAIWebhook, runCallJob, sweepCalls } from "./calls/run";
 export { CallSession } from "./calls/run";
 
@@ -75,8 +76,8 @@ async function publicRoutes(req: Request, url: URL, env: Env): Promise<Response 
     const plan = String(form?.get("plan") ?? "");
     await markReport(env.DB, token, "interest", plan);
     return html(plan === "callback"
-      ? renderSimple("Дякуємо!", "Передзвонимо вам сьогодні або завтра в робочий час.")
-      : renderSimple("Чудово!", "Ми зв'яжемося з вами сьогодні-завтра, щоб налаштувати сторінку запису. Перший місяць — безкоштовно."));
+      ? renderSimple("Дякуємо!", t("report.thanks.callback"))
+      : renderSimple("Дякуємо!", t("report.thanks.start")));
   }
   return html(renderSimple("Помилка", "Невідома дія."), 405);
 }
@@ -160,7 +161,7 @@ export default {
       return json({ dryRun, made, results: out });
     }
     if (url.pathname === "/admin/calls") {
-      const { results } = await env.DB.prepare("SELECT c.id, c.business_id, c.phone, c.status, c.reason, c.outcome, c.consent_at, c.created_at, b.name FROM calls c JOIN businesses b ON b.id = c.business_id ORDER BY c.created_at DESC LIMIT 200").all();
+      const { results } = await env.DB.prepare("SELECT c.id, c.business_id, c.phone, c.status, c.reason, c.outcome, c.consent_channel, c.consent_at, c.created_at, b.name FROM calls c JOIN businesses b ON b.id = c.business_id ORDER BY c.created_at DESC LIMIT 200").all();
       return json(results);
     }
 

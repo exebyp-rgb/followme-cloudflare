@@ -182,11 +182,12 @@ async function acceptInbound(env: CallEnv, ctx: { waitUntil(p: Promise<unknown>)
 }
 
 /** Що робить кожен інструмент ШІ. Повертає текст для моделі. */
-export async function applyTool(env: CallEnv, ref: string, name: string): Promise<string> {
+export async function applyTool(env: CallEnv, ref: string, name: string, args: Record<string, unknown> = {}): Promise<string> {
   const row = await env.DB.prepare("SELECT business_id, phone FROM calls WHERE id = ?").bind(ref).first<{ business_id: string; phone: string }>();
   if (!row) return "unknown call";
   if (name === "record_consent") {
-    await setCall(env.DB, ref, { outcome: "consent", consent_at: new Date().toISOString() });
+    const ch = ["viber", "telegram", "sms"].includes(String(args.channel)) ? String(args.channel) : "viber";
+    await setCall(env.DB, ref, { outcome: "consent", consent_at: new Date().toISOString(), consent_channel: ch });
     return "ok, consent recorded";
   }
   if (name === "opt_out") {
@@ -260,7 +261,9 @@ export class CallSession {
       await this.state.storage.setAlarm(Date.now() + 5_000); // дати договорити прощання
       return;
     }
-    const output = await applyTool(this.env, this.ref, fc.name);
+    let args: Record<string, unknown> = {};
+    try { args = JSON.parse(fc.arguments || "{}"); } catch { /* ignore */ }
+    const output = await applyTool(this.env, this.ref, fc.name, args);
     this.ws?.send(JSON.stringify({ type: "conversation.item.create", item: { type: "function_call_output", call_id: fc.call_id, output } }));
     this.pendingReply = true; // нова відповідь — лише після завершення поточної
   }

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { renderReport, visibleProblems, newToken } from "../src/report/page";
 import worker from "../src/index";
 import type { Business, Diagnosis } from "../src/types";
-import { FIXES } from "../src/offers";
+import { has } from "../src/texts";
 
 const biz: Business = { id: "google:1", source: "google", sourceId: "1", niche: "car_repair", city: "Київ", name: `СТО "Мотор" <script>`, website: "https://sto.ua" };
 const d = (p: Partial<Diagnosis> = {}): Diagnosis => ({
@@ -28,7 +28,7 @@ describe("report page", () => {
   });
   it("every user-facing problem code has an explanation", () => {
     const codes = ["no_website","site_down","site_error","site_not_found","domain_dead","ssl_invalid","no_https","no_https_redirect","slow","no_mobile","no_title","no_description","phone_not_clickable","no_contacts_on_site","no_messenger","no_booking","stale_copyright","low_rating","few_reviews","no_hours","no_phone_listed"];
-    for (const c of codes) expect(FIXES[c], c).toBeTruthy();
+    for (const c of codes) expect(has(`fix.${c}`), c).toBe(true);
   });
   it("pain first, then one product with two plans", () => {
     const h = renderReport(biz, d({ offer: "modernize" }), "abc12345", "2026-12-11", true);
