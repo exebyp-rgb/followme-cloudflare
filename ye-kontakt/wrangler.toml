@@ -34,6 +34,11 @@ max_concurrency = 5
 max_retries = 4
 dead_letter_queue = "ye-kontakt-dlq"
 
+# Хто стоїть за сервісом — показується у звітах і листах (вимога закону про комерційні повідомлення)
+[vars]
+OPERATOR_NAME = "ФОП Стукалов Віктор"
+OPERATOR_EMAIL = "hello@byp.me"
+
 [triggers]
 crons = ["17 1 * * *"]     # 01:17 UTC = 03:17 Київ узимку / 04:17 влітку
 

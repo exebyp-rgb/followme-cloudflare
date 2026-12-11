@@ -4,6 +4,7 @@
 - Воркер: https://ye-kontakt.exebyp.workers.dev (cron 01:17 UTC щодня)
 - D1: `ye_kontakt` (`0c7363fc-e1f1-4e97-ad48-55ee6f3c3d14`, EEUR)
 - Черги: `ye-kontakt-discover`, `ye-kontakt-scan`, `ye-kontakt-dlq`
+- Оператор: ФОП Стукалов Віктор, hello@byp.me (vars у wrangler.toml)
 - Секрет `ADMIN_TOKEN` — у Cloudflare; локальна копія в `.dev.vars` (не в git)
 
 ```bash
