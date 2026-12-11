@@ -15,6 +15,12 @@ export interface CallEnv extends OriginateEnv {
   CALL_SESSION?: DurableObjectNamespace;
 }
 
+/** Телефонний звук: шумоподавлення і спокійне визначення кінця фрази (за змістом, а не за паузою). */
+export const callAudio = (env: { OPENAI_VOICE?: string }) => ({
+  input: { noise_reduction: { type: "near_field" }, turn_detection: { type: "semantic_vad", eagerness: "low" } },
+  output: { voice: env.OPENAI_VOICE || "cedar" },
+});
+
 const newRef = () => [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, "0")).join("");
 
 async function setCall(db: D1Database, id: string, fields: Record<string, string | null>) {
@@ -127,7 +133,7 @@ export async function handleOpenAIWebhook(req: Request, env: CallEnv, ctx: { wai
     type: "realtime",
     model: env.OPENAI_REALTIME_MODEL || "gpt-realtime",
     instructions: row.instructions,
-    audio: { output: { voice: env.OPENAI_VOICE || "marin" } },
+    audio: callAudio(env),
     tools: CALL_TOOLS,
     tool_choice: "auto",
   }, f);
@@ -162,7 +168,7 @@ async function acceptInbound(env: CallEnv, ctx: { waitUntil(p: Promise<unknown>)
     type: "realtime",
     model: env.OPENAI_REALTIME_MODEL || "gpt-realtime",
     instructions: INBOUND_INSTRUCTIONS,
-    audio: { output: { voice: env.OPENAI_VOICE || "marin" } },
+    audio: callAudio(env),
     tools: CALL_TOOLS.filter((t) => t.name === "end_call"),
     tool_choice: "auto",
   }, f);

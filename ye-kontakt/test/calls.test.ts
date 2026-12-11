@@ -18,7 +18,7 @@ describe("call script", () => {
   });
   it("plan: no finding text leaks, AI disclosed, no call without teaser", () => {
     const p = buildCallPlan(biz, diag(["no_booking"]))!;
-    expect(p.greeting).toContain("віртуальна помічниця");
+    expect(p.greeting).toContain("віртуальний помічник");
     expect(p.greeting).not.toMatch(/дзвінком|до сусіда/);
     expect(p.greeting).not.toMatch(/автоматичн|робот/);
     expect(p.instructions).toContain("Ніколи не кажи, що ти людина");

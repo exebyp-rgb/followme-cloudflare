@@ -48,7 +48,7 @@ CALLS_ENABLED = "0"
 OPENAI_REALTIME_MODEL = "gpt-realtime-2.1-mini"
 SIP_PROVIDER = "zadarma"
 OPENAI_PROJECT_ID = "proj_nFw9MAgYysaSXKbFlfUjVI7R"
-OPENAI_VOICE = "marin"
+OPENAI_VOICE = "cedar"
 
 # Справжній браузер для форм
 [browser]
