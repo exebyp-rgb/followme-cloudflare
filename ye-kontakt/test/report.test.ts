@@ -18,7 +18,7 @@ const d = (p: Partial<Diagnosis> = {}): Diagnosis => ({
 
 describe("report page", () => {
   it("escapes business name", () => {
-    const h = renderReport(biz, d(), "abc12345", "2026-12-11 10:00:00");
+    const h = renderReport(biz, d(), "abc12345", "2026-12-11 10:00:00", true);
     expect(h).not.toContain("<script>");
     expect(h).toContain("&lt;script&gt;");
   });
@@ -31,13 +31,13 @@ describe("report page", () => {
     for (const c of codes) expect(FIXES[c], c).toBeTruthy();
   });
   it("modernize offer explains the move politely", () => {
-    const h = renderReport(biz, d({ offer: "modernize" }), "abc12345", "2026-12-11");
+    const h = renderReport(biz, d({ offer: "modernize" }), "abc12345", "2026-12-11", true);
     expect(h).toContain("Нове обслуговування");
     expect(h).toContain("не латати старе");
   });
   it("has AI disclosure, opt-out and noindex", () => {
-    const h = renderReport(biz, d(), "abc12345", "2026-12-11");
-    expect(h).toContain("ШІ-помічником");
+    const h = renderReport(biz, d(), "abc12345", "2026-12-11", true);
+    expect(h).toContain("автоматичною програмою");
     expect(h).toContain("/optout/abc12345");
     expect(h).toContain("noindex");
   });
@@ -55,7 +55,14 @@ function fakeEnv() {
   const bizRow = { id: biz.id, source: "google", source_id: "1", niche: "car_repair", city: "Київ", name: "СТО", website: "https://www.sto.ua", links: "[]" };
   const stmt = (sql: string) => ({
     bind: (...args: unknown[]) => ({
-      first: async () => (args[0] !== "goodtoken1" && sql.includes("FROM reports r") ? null : sql.includes("FROM reports r") ? row : sql.includes("FROM businesses") ? bizRow : null),
+      first: async () => {
+        if (sql.includes("FROM reports")) {
+          if (args[0] !== "goodtoken1" && args[0] !== "nodiagtok1") return null;
+          if (sql.includes("JOIN diagnoses")) return args[0] === "goodtoken1" ? row : null;
+          return { business_id: biz.id };
+        }
+        return sql.includes("FROM businesses") ? bizRow : null;
+      },
       run: async () => { writes.push(sql.trim().split(/\s+/).slice(0, 2).join(" ")); return { meta: { changes: 1 } }; },
       _sql: sql, _args: args,
     }),
@@ -89,5 +96,58 @@ describe("public routes", () => {
     const f = fakeEnv();
     expect((await call("/r/goodtoken1/interest", "GET", f.env)).status).toBe(405);
     expect((await call("/r/goodtoken1/interest", "POST", f.env)).status).toBe(200);
+  });
+});
+
+describe("stage 2 review fixes", () => {
+  const call = (path: string, method = "GET", env = fakeEnv().env) => worker.fetch(new Request("https://x" + path, { method }), env);
+  it("#3 opt-out works without a diagnosis", async () => {
+    const f = fakeEnv();
+    const r = await call("/optout/nodiagtok1", "POST", f.env);
+    expect(r.status).toBe(200);
+    expect(f.writes).toContain("suppress biz:google:1");
+  });
+  it("#2 shared platform domains are never suppressed", async () => {
+    const { suppressBusiness } = await import("../src/db");
+    const got: string[] = [];
+    const db = { prepare: () => ({ bind: (v: string) => (got.push(v), {}) }), batch: async () => [] } as unknown as D1Database;
+    await suppressBusiness(db, { id: "x", website: "https://www.facebook.com/sto123" }, "x", null);
+    expect(got).toEqual(["biz:x"]);
+  });
+  it("#4 unread site: no false ✗ channels", () => {
+    const h = renderReport(biz, d({ contacts: { emails: [], phones: ["+380671234567"], socials: {}, booking: [], telephony: [], hasForm: false } }), "abc12345", "2026-12-11", false);
+    expect(h).not.toContain('class="n"');
+    expect(h).toContain("Сайт не вдалося відкрити");
+  });
+  it("#6 form is not booking; whatsapp listed", () => {
+    const h = renderReport(biz, d({ contacts: { emails: [], phones: [], socials: { whatsapp: ["https://wa.me/1"] }, booking: [], telephony: [], hasForm: true } }), "abc12345", "2026-12-11", true);
+    expect(h).toContain('<span class="y">Форма на сайті</span>');
+    expect(h).toContain('<span class="n">Онлайн-запис</span>');
+    expect(h).toContain('<span class="y">WhatsApp</span>');
+  });
+  it("#10 operator shown when configured", () => {
+    const h = renderReport(biz, d(), "abc12345", "2026-12-11", true, { name: "ФОП Тест", email: "hi@ye.ua" });
+    expect(h).toContain("Оператор: ФОП Тест");
+  });
+  it("#11 security headers", async () => {
+    const r = await call("/r/goodtoken1");
+    expect(r.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+    expect(r.headers.get("referrer-policy")).toBe("no-referrer");
+  });
+  it("#14 /optout/<t>/interest is not a route", async () => {
+    expect((await call("/optout/goodtoken1/interest", "POST")).status).toBe(404);
+  });
+  it("#15 date in Kyiv time", async () => {
+    const { kyivDate } = await import("../src/report/page");
+    expect(kyivDate("2026-12-11 22:30:00")).toBe("12.12.2026");
+  });
+  it("#16 bad severity does not crash", () => {
+    const h = renderReport(biz, d({ problems: [{ code: "no_booking", severity: 7 as any, text: "x", fixableByUs: true }] }), "abc12345", "2026-12-11", true);
+    expect(h).toContain("Серйозних проблем не знайшли");
+  });
+  it("#7 offer only from fixable problems", async () => {
+    const { chooseOffer } = await import("../src/checks/site");
+    expect(chooseOffer([{ code: "ssl_invalid", severity: 3, text: "", fixableByUs: false }], 0)).toBe("monitor");
+    expect(chooseOffer([{ code: "no_booking", severity: 2, text: "", fixableByUs: true }], 0)).toBe("quick_fix");
   });
 });

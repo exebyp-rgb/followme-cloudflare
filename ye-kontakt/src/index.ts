@@ -1,8 +1,8 @@
 import { CITIES, NICHES } from "./niches";
 import { handleBatch, type Env, type Job } from "./pipeline/jobs";
 import { dedupeKey, nicheReport } from "./ranking";
-import { getBusiness, getReport, markReport, recordError, suppressBusiness } from "./db";
-import { renderReport, renderSimple } from "./report/page";
+import { getBusiness, getReport, getReportRef, listInterest, markReport, recordError, suppressBusiness } from "./db";
+import { renderOptoutConfirm, renderReport, renderSimple } from "./report/page";
 import type { Diagnosis } from "./types";
 
 const json = (data: unknown, status = 200) =>
@@ -30,34 +30,47 @@ async function enqueue(env: Env, jobs: Job[]): Promise<void> {
   for (let i = 0; i < jobs.length; i += 100) await env.DISCOVER_QUEUE.sendBatch(jobs.slice(i, i + 100).map((body) => ({ body })));
 }
 
+const SECURITY_HEADERS = {
+  "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+  "referrer-policy": "no-referrer",
+  "x-content-type-options": "nosniff",
+  "x-frame-options": "DENY",
+  "x-robots-tag": "noindex, nofollow",
+  "cache-control": "no-store",
+};
 const html = (body: string, status = 200) =>
-  new Response(body, { status, headers: { "content-type": "text/html; charset=utf-8", "x-robots-tag": "noindex", "cache-control": "no-store" } });
+  new Response(body, { status, headers: { "content-type": "text/html; charset=utf-8", ...SECURITY_HEADERS } });
 
-/** Публічні сторінки: звіт, «хочу виправити», відписка. GET ніколи нічого не змінює, крім лічильника переглядів. */
+/** Публічні сторінки: звіт, «хочу виправити», відписка. GET нічого не змінює, крім лічильника переглядів. */
 async function publicRoutes(req: Request, url: URL, env: Env): Promise<Response | null> {
-  const m = url.pathname.match(/^\/(r|optout)\/([a-z0-9]{8,32})(\/interest)?\/?$/);
-  if (!m) return null;
-  const [, kind, token, interest] = m;
+  const r = url.pathname.match(/^\/r\/([a-z0-9]{8,32})(\/interest)?\/?$/);
+  const o = url.pathname.match(/^\/optout\/([a-z0-9]{8,32})\/?$/);
+  if (!r && !o) return null;
+  const method = req.method === "HEAD" ? "GET" : req.method;
+
+  if (o) {
+    // Відписка залежить лише від рядка reports: працює навіть якщо діагноз видалено чи зламано.
+    const ref = await getReportRef(env.DB, o[1]);
+    if (!ref) return html(renderSimple("Посилання не знайдено", "Можливо, воно застаріло. Напишіть нам, і ми видалимо ваші дані вручну."), 404);
+    if (method === "GET") return html(renderOptoutConfirm());
+    if (method !== "POST") return html(renderSimple("Помилка", "Невідома дія."), 405);
+    const biz = await getBusiness(env.DB, ref.businessId).catch(() => null);
+    const rep = await getReport(env.DB, o[1]).catch(() => null);
+    await suppressBusiness(env.DB, biz, ref.businessId, rep?.d ?? null);
+    return html(renderSimple("Готово", "Ми більше не надсилатимемо вам повідомлень щодо цього бізнесу. Вибачте за турботу."));
+  }
+
+  const token = r![1];
   const rep = await getReport(env.DB, token);
   const biz = rep ? await getBusiness(env.DB, rep.businessId) : null;
   if (!rep || !biz) return html(renderSimple("Звіт не знайдено", "Можливо, посилання застаріло."), 404);
-
-  if (kind === "r" && !interest && req.method === "GET") {
+  if (!r![2] && method === "GET") {
     await markReport(env.DB, token, "view").catch(() => {});
-    return html(renderReport(biz, rep.d, token, rep.checkedAt));
+    return html(renderReport(biz, rep.d, token, rep.checkedAt, rep.siteRead, { name: env.OPERATOR_NAME, email: env.OPERATOR_EMAIL }));
   }
-  if (kind === "r" && interest && req.method === "POST") {
+  if (r![2] && method === "POST") {
     await markReport(env.DB, token, "interest");
-    return html(renderSimple("Дякуємо!", "Ми отримали ваш запит і зв'яжемося найближчим часом у зручний для вас спосіб."));
-  }
-  if (kind === "optout" && req.method === "GET") {
-    return html(`<!doctype html><html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Відписка</title></head>
-<body style="font:16px/1.5 system-ui,sans-serif;max-width:560px;margin:64px auto;padding:0 16px"><h1>Більше не писати вам?</h1>
-<form method="post"><button style="padding:12px 20px;font-size:16px">Так, не надсилати повідомлень</button></form></body></html>`);
-  }
-  if (kind === "optout" && req.method === "POST") {
-    await suppressBusiness(env.DB, biz, rep.d);
-    return html(renderSimple("Готово", "Ми більше не надсилатимемо вам повідомлень. Вибачте за турботу."));
+    return html(renderSimple("Дякуємо!", "Ми отримали ваш запит і зв'яжемося з вами найближчим часом за контактами, вказаними на вашому сайті чи картах."));
   }
   return html(renderSimple("Помилка", "Невідома дія."), 405);
 }
@@ -97,6 +110,8 @@ export default {
       }));
       return json(nicheReport(rows));
     }
+
+    if (url.pathname === "/admin/interest") return json(await listInterest(env.DB));
 
     if (url.pathname === "/admin/errors") {
       const { results } = await env.DB.prepare("SELECT * FROM errors WHERE final = 1 ORDER BY id DESC LIMIT 200").all();

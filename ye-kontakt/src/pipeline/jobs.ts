@@ -13,6 +13,9 @@ export interface Env {
   SCAN_QUEUE: Queue<Job>;
   GOOGLE_PLACES_KEY?: string;
   ADMIN_TOKEN?: string;
+  /** Хто стоїть за сервісом (ФОП) — показується у звітах */
+  OPERATOR_NAME?: string;
+  OPERATOR_EMAIL?: string;
 }
 
 export type Job =
@@ -47,7 +50,12 @@ export async function runJob(job: Job, env: Env, deps = { fetch: fetch as typeof
     return;
   }
 
-  if (job.force !== true && (await diagnosedWithin(env.DB, job.businessId, RECHECK_DAYS))) return;
+  if (job.force !== true && (await diagnosedWithin(env.DB, job.businessId, RECHECK_DAYS))) {
+    // Якщо минулого разу звіт не встиг створитися — доробляємо зараз (ідемпотентно).
+    const prev = await env.DB.prepare("SELECT offer FROM diagnoses WHERE business_id = ?").bind(job.businessId).first<{ offer: string }>();
+    if (prev && prev.offer !== "none") await ensureReport(env.DB, job.businessId);
+    return;
+  }
   const biz = await getBusiness(env.DB, job.businessId);
   if (!biz) return;
   const url = firstUrl(biz.website);

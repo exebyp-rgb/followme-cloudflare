@@ -80,20 +80,41 @@ export async function finishRun(db: D1Database, id: string, status: string, foun
 export async function ensureReport(db: D1Database, businessId: string): Promise<string> {
   await db.prepare("INSERT OR IGNORE INTO reports (token, business_id) VALUES (?, ?)").bind(newToken(), businessId).run();
   const r = await db.prepare("SELECT token FROM reports WHERE business_id = ?").bind(businessId).first<{ token: string }>();
-  return r!.token;
+  if (!r?.token) throw new Error(`report token missing for ${businessId}`);
+  return r.token;
 }
 
-export async function getReport(db: D1Database, token: string): Promise<{ businessId: string; d: Diag; checkedAt: string } | null> {
+/** Лише рядок звіту — для відписки, яка має працювати навіть без діагнозу. */
+export async function getReportRef(db: D1Database, token: string): Promise<{ businessId: string } | null> {
   if (!/^[a-z0-9]{8,32}$/.test(token)) return null;
-  const r = await db.prepare(`SELECT r.business_id, d.problems, d.contacts, d.outdated_score, d.competitor_present, d.reachable, d.offer, d.checked_at
+  const r = await db.prepare("SELECT business_id FROM reports WHERE token = ?").bind(token).first<{ business_id: string }>();
+  return r ? { businessId: r.business_id } : null;
+}
+
+const safeJson = <T>(s: unknown, dflt: T): T => { try { return typeof s === "string" ? JSON.parse(s) : dflt; } catch { return dflt; } };
+const EMPTY_CONTACTS = { emails: [], phones: [], socials: {}, booking: [], telephony: [], hasForm: false };
+
+export async function getReport(db: D1Database, token: string): Promise<{ businessId: string; d: Diag; checkedAt: string; siteRead: boolean } | null> {
+  if (!/^[a-z0-9]{8,32}$/.test(token)) return null;
+  const r = await db.prepare(`SELECT r.business_id, d.http_status, d.problems, d.contacts, d.outdated_score, d.competitor_present, d.reachable, d.offer, d.checked_at
     FROM reports r JOIN diagnoses d ON d.business_id = r.business_id WHERE r.token = ?`).bind(token).first<Record<string, any>>();
   if (!r) return null;
+  const status = Number(r.http_status ?? 0);
   return {
     businessId: r.business_id,
     checkedAt: r.checked_at,
-    d: { businessId: r.business_id, problems: JSON.parse(r.problems), contacts: JSON.parse(r.contacts), outdatedScore: r.outdated_score,
-      competitorPresent: !!r.competitor_present, reachable: !!r.reachable, offer: r.offer },
+    siteRead: status >= 200 && status < 400,
+    d: { businessId: r.business_id, problems: safeJson(r.problems, []), contacts: { ...EMPTY_CONTACTS, ...safeJson(r.contacts, {}) },
+      outdatedScore: r.outdated_score, competitorPresent: !!r.competitor_present, reachable: !!r.reachable, offer: r.offer },
   };
+}
+
+export async function listInterest(db: D1Database): Promise<unknown[]> {
+  const { results } = await db.prepare(`SELECT r.interest_at, r.token, b.name, b.city, b.niche, b.phone, b.website, d.offer, d.contacts,
+      EXISTS(SELECT 1 FROM suppression s WHERE s.value = 'biz:' || b.id) AS opted_out
+    FROM reports r JOIN businesses b ON b.id = r.business_id LEFT JOIN diagnoses d ON d.business_id = r.business_id
+    WHERE r.interest_at IS NOT NULL ORDER BY r.interest_at DESC LIMIT 500`).all();
+  return results;
 }
 
 export async function markReport(db: D1Database, token: string, kind: "view" | "interest"): Promise<void> {
@@ -103,11 +124,22 @@ export async function markReport(db: D1Database, token: string, kind: "view" | "
   await db.prepare(sql).bind(token).run();
 }
 
-/** Відписка: у стоп-лист ідуть усі email, телефони і домен бізнесу. */
-export async function suppressBusiness(db: D1Database, biz: { id: string; website?: string }, d: Diag): Promise<number> {
-  const values = new Set<string>([`biz:${biz.id}`, ...d.contacts.emails, ...d.contacts.phones]);
-  if (biz.website) {
-    try { values.add("domain:" + new URL(/^https?:/i.test(biz.website) ? biz.website : `http://${biz.website}`).host.replace(/^www\./, "")); } catch { /* ignore */ }
+/** Платформи, домен яких спільний для тисяч бізнесів: блокувати їх цілком не можна. */
+const SHARED_HOSTS = /(^|\.)(facebook\.com|fb\.com|instagram\.com|t\.me|telegram\.me|tiktok\.com|youtube\.com|linktr\.ee|taplink\.cc|business\.site|google\.com|prom\.ua|olx\.ua|wixsite\.com|tilda\.ws|blogspot\.com|uaprom\.net|satu\.kz|horoshop\.ua|ukr\.net|gmail\.com)$/i;
+
+/**
+ * Відписка: biz:<id> — головний ключ (завжди). Додатково email, телефони і власний домен, якщо відомі.
+ * Етап 3 зобов'язаний перевіряти biz:<id> УСІХ дублікатів бізнесу (dedupeKey), email і телефон.
+ */
+export async function suppressBusiness(db: D1Database, biz: { id: string; website?: string } | null, businessId: string, d: Diag | null): Promise<number> {
+  const values = new Set<string>([`biz:${businessId}`]);
+  for (const e of d?.contacts.emails ?? []) values.add(e.trim().toLowerCase());
+  for (const p of d?.contacts.phones ?? []) values.add(p);
+  if (biz?.website) {
+    try {
+      const host = new URL(/^https?:/i.test(biz.website) ? biz.website : `http://${biz.website}`).host.replace(/^www\./, "").toLowerCase();
+      if (!SHARED_HOSTS.test(host)) values.add("domain:" + host);
+    } catch { /* ignore */ }
   }
   const stmt = db.prepare("INSERT OR IGNORE INTO suppression (value, reason) VALUES (?, 'optout')");
   await db.batch([...values].map((v) => stmt.bind(v)));

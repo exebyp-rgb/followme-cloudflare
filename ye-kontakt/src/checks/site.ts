@@ -171,7 +171,7 @@ export function analyzeSite(biz: Business, site: SiteFetch | null, now = new Dat
       add({ code: "phone_not_clickable", severity: 2, text: "Телефон на сайті не натискається — з мобільного важко подзвонити", fixableByUs: false });
     }
     if (!siteContacts.phones.length && !siteContacts.emails.length && !siteContacts.hasForm) {
-      add({ code: "no_contacts_on_site", severity: 3, text: "На сайті не знайти телефону чи пошти", fixableByUs: false });
+      add({ code: "no_contacts_on_site", severity: 3, text: "На сайті не видно телефону чи пошти — відвідувач сайту не знає, як з вами зв'язатися", fixableByUs: false });
     }
     const s = contacts.socials;
     if (!s.viber && !s.telegram && !s.whatsapp) {
@@ -193,7 +193,7 @@ export function analyzeSite(biz: Business, site: SiteFetch | null, now = new Dat
   }
 
   if (biz.rating !== undefined && biz.rating < 4.2 && (biz.reviewsCount ?? 0) >= 5) {
-    add({ code: "low_rating", severity: 2, text: `Рейтинг у Google ${biz.rating} — нижче, ніж у сусідів`, fixableByUs: true });
+    add({ code: "low_rating", severity: 2, text: `Рейтинг у Google ${biz.rating} — клієнти частіше обирають заклади з рейтингом від 4,5`, fixableByUs: true });
   }
   if (biz.reviewsCount !== undefined && biz.reviewsCount < 5) {
     add({ code: "few_reviews", severity: 1, text: "Майже немає відгуків у Google", fixableByUs: true });
@@ -220,7 +220,8 @@ export function analyzeSite(biz: Business, site: SiteFetch | null, now = new Dat
 export function chooseOffer(problems: Problem[], outdatedScore: number): OfferCode {
   if (outdatedScore >= 60) return "modernize";
   const real = problems.filter((p) => p.code !== "site_blocked_bot");
-  const serious = real.filter((p) => p.severity >= 2);
+  // Платну пропозицію будуємо лише на тому, що реально виправляємо самі.
+  const serious = real.filter((p) => p.severity >= 2 && p.fixableByUs);
   if (serious.length >= 3) return "full_fix";
   if (serious.length >= 1) return "quick_fix";
   return real.length ? "monitor" : "none";
