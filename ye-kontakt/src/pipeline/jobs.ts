@@ -43,7 +43,7 @@ export const MAX_ATTEMPTS = 3;
 export const RECHECK_DAYS = 7;
 
 /** Обробляє одну задачу. Кидає виняток → черга повторить. */
-export async function runJob(job: Job, env: Env, deps = { fetch: fetch as typeof fetch }, attempt = 1): Promise<void> {
+export async function runJob(job: Job, env: Env, deps: { fetch: typeof fetch } = { fetch: (i, init) => fetch(i, init) }, attempt = 1): Promise<void> {
   if (job.type === "notify") return runNotifyBooking(env, job.bookingId, attempt >= MAX_ATTEMPTS, deps.fetch);
   if (job.type === "notify_op") { await notifyOperator(env, job.text, deps.fetch); return; }
   if (job.type === "tg_setup") {
