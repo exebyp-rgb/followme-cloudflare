@@ -5,6 +5,8 @@ compatibility_flags = ["nodejs_compat"]
 
 # Власний домен (workers.dev теж лишається робочим)
 routes = [{ pattern = "odrazu.com.ua", custom_domain = true }]
+# workers.dev лишаємо: на нього стукає вебхук OpenAI (інакше з routes wrangler його вимикає)
+workers_dev = true
 
 # Тексти з texts/uk.md збираються перед кожним деплоєм
 [build]
