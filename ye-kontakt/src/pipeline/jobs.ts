@@ -3,6 +3,7 @@ import { nicheByCode } from "../niches";
 import { runFormJob } from "../outreach/forms";
 import { runCallJob, runTestCall, type CallEnv } from "../calls/run";
 import { runNotifyBooking } from "../booking";
+import { runSendReport } from "../calls/followup";
 import { notifyOperator, type NotifyEnv } from "../notify";
 import { fetchOsm } from "../sources/osm";
 import { fetchGoogle } from "../sources/google";
@@ -37,7 +38,8 @@ export type Job =
   | { type: "call_test"; phone: string }
   | { type: "notify"; bookingId: number }
   | { type: "notify_op"; text: string }
-  | { type: "tg_setup" };
+  | { type: "tg_setup" }
+  | { type: "send_report"; callRef: string };
 
 export const MAX_ATTEMPTS = 3;
 export const RECHECK_DAYS = 7;
@@ -46,6 +48,7 @@ export const RECHECK_DAYS = 7;
 export async function runJob(job: Job, env: Env, deps: { fetch: typeof fetch } = { fetch: (i, init) => fetch(i, init) }, attempt = 1): Promise<void> {
   if (job.type === "notify") return runNotifyBooking(env, job.bookingId, attempt >= MAX_ATTEMPTS, deps.fetch);
   if (job.type === "notify_op") { await notifyOperator(env, job.text, deps.fetch); return; }
+  if (job.type === "send_report") { await runSendReport(env, job.callRef, deps.fetch); return; }
   if (job.type === "tg_setup") {
     // реєструє вебхук бота на нашу адресу з секретом
     const base = (env.PUBLIC_BASE_URL ?? "").replace(/\/$/, "");
@@ -100,7 +103,7 @@ export async function runJob(job: Job, env: Env, deps: { fetch: typeof fetch } =
 }
 
 function refOf(job: Job): string {
-  return job.type === "discover" ? `${job.source}:${job.niche}:${job.city}` : job.type === "call_test" ? "call_test" : job.type === "notify" ? `notify:${job.bookingId}` : job.type === "notify_op" || job.type === "tg_setup" ? job.type : `${job.type}:${job.businessId}`;
+  return job.type === "discover" ? `${job.source}:${job.niche}:${job.city}` : job.type === "call_test" ? "call_test" : job.type === "notify" ? `notify:${job.bookingId}` : job.type === "notify_op" || job.type === "tg_setup" ? job.type : job.type === "send_report" ? `send_report:${job.callRef}` : `${job.type}:${job.businessId}`;
 }
 
 /** Споживач черги: кожне повідомлення ізольоване, backoff 30с → 2хв → 8хв, потім фінальна помилка. */

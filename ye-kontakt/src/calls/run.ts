@@ -1,4 +1,4 @@
-import { ensureReport, getBusiness, getReport, recordError, suppressBusiness } from "../db";
+import { ensureReport, getBusiness, getReport, recordError, saveDiagnosis, suppressBusiness } from "../db";
 import { isSuppressed } from "../outreach/forms";
 import { normalizeUaPhone } from "../checks/contacts";
 import { buildCallPlan, CALL_TOOLS, INBOUND_INSTRUCTIONS, isCallWindow } from "./script";
@@ -13,6 +13,8 @@ export interface CallEnv extends OriginateEnv {
   OPENAI_REALTIME_MODEL?: string;
   OPENAI_VOICE?: string;
   CALL_SESSION?: DurableObjectNamespace;
+  /** черга задач: сюди ставимо надсилання звіту після згоди */
+  SCAN_QUEUE?: Queue<any>;
 }
 
 /** Телефонний звук: шумоподавлення і спокійне визначення кінця фрази (за змістом, а не за паузою). */
@@ -84,11 +86,13 @@ export async function runTestCall(env: CallEnv, phone: string): Promise<string> 
   await env.DB.prepare("INSERT OR IGNORE INTO businesses (id, source, source_id, niche, city, name) VALUES (?, 'manual', 'owner-test', 'car_repair', 'Київ', 'СТО Тест')").bind(TEST_BIZ).run();
   await env.DB.prepare("DELETE FROM calls WHERE business_id = ? OR (phone = ? AND status != 'dry_run')").bind(TEST_BIZ, phone).run();
   const biz = { id: TEST_BIZ, source: "manual" as const, sourceId: "owner-test", niche: "car_repair", city: "Київ", name: "СТО Тест" };
-  const plan = buildCallPlan(biz, {
-    businessId: TEST_BIZ, outdatedScore: 0, competitorPresent: false, reachable: true, offer: "quick_fix",
-    contacts: { emails: [], phones: [], socials: {}, booking: [], telephony: [], hasForm: false },
-    problems: [{ code: "no_booking", severity: 3, text: "", fixableByUs: true }],
-  })!;
+  const diag = {
+    businessId: TEST_BIZ, outdatedScore: 0, competitorPresent: false, reachable: true, offer: "quick_fix" as const, siteRead: true,
+    contacts: { emails: [], phones: [phone], socials: {}, booking: [], telephony: [], hasForm: false },
+    problems: [{ code: "no_booking", severity: 3 as const, text: "", fixableByUs: true }],
+  };
+  await saveDiagnosis(env.DB, diag, null); // щоб посилання зі звітом у тестовому SMS відкривалося
+  const plan = buildCallPlan(biz, diag)!;
   const id = newRef();
   await env.DB.prepare("INSERT INTO calls (id, business_id, phone, status, instructions) VALUES (?, ?, ?, 'dialing', ?)").bind(id, TEST_BIZ, phone, plan.instructions).run();
   try { await originate(env, phone, id); } catch (e) {
@@ -188,6 +192,9 @@ export async function applyTool(env: CallEnv, ref: string, name: string, args: R
   if (name === "record_consent") {
     const ch = ["viber", "telegram", "sms"].includes(String(args.channel)) ? String(args.channel) : "viber";
     await setCall(env.DB, ref, { outcome: "consent", consent_at: new Date().toISOString(), consent_channel: ch });
+    // звіт надсилаємо через чергу (з повторами), щоб збій SMS не зачепив розмову
+    await Promise.resolve().then(() => env.SCAN_QUEUE?.send({ type: "send_report", callRef: ref }, { delaySeconds: 5 }))
+      .catch((e) => recordError(env.DB, "send_report_enqueue", ref, 1, String(e), true));
     return "ok, consent recorded";
   }
   if (name === "opt_out") {
