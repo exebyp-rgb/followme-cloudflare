@@ -4,7 +4,7 @@ compatibility_date = "2025-11-01"
 compatibility_flags = ["nodejs_compat"]
 
 # Власний домен (workers.dev теж лишається робочим)
-# routes = [{ pattern = "odrazu.com.ua", custom_domain = true }]  # увімкнути, коли видалимо старі DNS-записи
+routes = [{ pattern = "odrazu.com.ua", custom_domain = true }]
 
 # Тексти з texts/uk.md збираються перед кожним деплоєм
 [build]
@@ -46,7 +46,7 @@ dead_letter_queue = "ye-kontakt-dlq"
 [vars]
 OPERATOR_NAME = "ФОП Стукалов Віктор"
 OPERATOR_EMAIL = "hello@byp.me"
-PUBLIC_BASE_URL = "https://ye-kontakt.exebyp.workers.dev"
+PUBLIC_BASE_URL = "https://odrazu.com.ua"
 REPLY_EMAIL = "help@replyme.art"
 # Реальне відправлення вимкнено. Вмикається лише після твого «відправляй»: OUTREACH_ENABLED = "1"
 OUTREACH_ENABLED = "0"
