@@ -49,7 +49,7 @@ export async function originate(env: OriginateEnv, to: string, ref: string, f: t
 export async function zadarmaPing(env: OriginateEnv, f: typeof fetch = fetch): Promise<string> {
   const key = (env.ZADARMA_KEY ?? "").trim(), secret = (env.ZADARMA_SECRET ?? "").trim();
   const method = "/v1/info/balance/";
-  const { signature } = zadarmaSign(method, {}, secret);
-  const res = await f(`https://api.zadarma.com${method}`, { headers: { authorization: `${key}:${signature}` } });
+  const { query, signature } = zadarmaSign(method, {}, secret);
+  const res = await f(`https://api.zadarma.com${method}?${query}`, { headers: { authorization: `${key}:${signature}` } });
   return `${res.status} ${(await res.text()).slice(0, 200)} keylen=${key.length}/${(env.ZADARMA_KEY ?? "").length} seclen=${secret.length}/${(env.ZADARMA_SECRET ?? "").length}`;
 }
