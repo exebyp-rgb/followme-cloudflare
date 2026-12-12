@@ -4,6 +4,7 @@ import { dedupeKey, nicheReport } from "./ranking";
 import { getBusiness, getReport, getReportRef, listInterest, markReport, recordError, suppressBusiness } from "./db";
 import { renderOptoutConfirm, renderReport, renderSimple } from "./report/page";
 import { renderDemo, renderDemoDone, renderLiveDone } from "./report/demo";
+import { renderHome } from "./report/home";
 import { getClient, parseBooking, saveBooking, handleTelegram } from "./booking";
 import type { Diagnosis } from "./types";
 import { t } from "./texts";
@@ -66,6 +67,10 @@ async function publicRoutes(req: Request, url: URL, env: Env): Promise<Response 
     return html(renderSimple("Готово", "Ми більше не надсилатимемо вам повідомлень щодо цього бізнесу. Вибачте за турботу."));
   }
 
+  if (pg && pg[1] === "example0") {
+    // приклад з головної: показуємо підтвердження, нічого не зберігаємо
+    return html(renderDemoDone({ id: "example", source: "manual", sourceId: "example", niche: "car_repair", city: "Київ", name: "СТО «Приклад»" }, "example0").replace('href="/r/example0"', 'href="/"'));
+  }
   if (pg) {
     // Демо-сторінка запису: нічого не зберігає і нікому не надсилає
     const rep = await getReport(env.DB, pg[1]);
@@ -111,7 +116,16 @@ async function publicRoutes(req: Request, url: URL, env: Env): Promise<Response 
 export default {
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(req.url);
-    if (url.pathname === "/health") return json({ ok: true, service: "ye-kontakt" });
+    if (url.pathname === "/health") return json({ ok: true, service: "odrazu" });
+    if (url.pathname === "/" && (req.method === "GET" || req.method === "HEAD")) {
+      return new Response(renderHome({ name: env.OPERATOR_NAME, email: env.OPERATOR_EMAIL, phone: env.PUBLIC_PHONE, tgBot: env.TG_BOT_USERNAME }),
+        { headers: { "content-type": "text/html; charset=utf-8", ...SECURITY_HEADERS, "x-robots-tag": "index, follow", "cache-control": "public, max-age=300" } });
+    }
+    if (url.pathname === "/example" && req.method === "GET") {
+      // Приклад сторінки запису на вигаданому СТО (нічого не зберігає)
+      const demoBiz = { id: "example", source: "manual" as const, sourceId: "example", niche: "car_repair", city: "Київ", name: "СТО «Приклад»", address: "вул. Прикладна, 1", phone: "+380440000000" };
+      return html(renderDemo(demoBiz, null, "example0", new Date()));
+    }
     if (url.pathname === "/voice/openai" && req.method === "POST") return handleOpenAIWebhook(req, env, ctx);
     if (url.pathname === "/tg/webhook" && req.method === "POST") return handleTelegram(req, env);
     const pub = await publicRoutes(req, url, env);

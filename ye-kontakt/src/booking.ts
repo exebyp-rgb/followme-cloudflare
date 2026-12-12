@@ -1,6 +1,6 @@
 import { normalizeUaPhone } from "./checks/contacts";
 import { getBusiness } from "./db";
-import { deliver, notifyOperator, setSetting, type NotifyEnv } from "./notify";
+import { deliver, getSetting, notifyOperator, setSetting, type NotifyEnv } from "./notify";
 import { has, t } from "./texts";
 
 export interface Client { business_id: string; status: string; notify_tg_chat: string | null; notify_sms: string | null; link_code: string | null }
@@ -63,12 +63,21 @@ export async function runNotifyBooking(env: NotifyEnv, bookingId: number, lastAt
 /** Вебхук Telegram-бота: прив'язка власника (/start код) або оператора (/start OPERATOR_LINK_CODE). */
 export async function handleTelegram(req: Request, env: NotifyEnv & { TG_WEBHOOK_SECRET?: string; OPERATOR_LINK_CODE?: string }, f: typeof fetch = fetch): Promise<Response> {
   if (!env.TG_WEBHOOK_SECRET || req.headers.get("x-telegram-bot-api-secret-token") !== env.TG_WEBHOOK_SECRET) return new Response("forbidden", { status: 403 });
-  const u = (await req.json().catch(() => null)) as { message?: { chat?: { id?: number }; text?: string } } | null;
+  const u = (await req.json().catch(() => null)) as { message?: { chat?: { id?: number }; text?: string; from?: { first_name?: string; username?: string } } } | null;
   const chat = u?.message?.chat?.id;
   const text = u?.message?.text ?? "";
   if (!chat) return new Response("ok");
   const code = text.match(/^\/start\s+([A-Za-z0-9_-]{6,64})/)?.[1];
   let reply = t("tg.unknown");
+  // звичайне повідомлення (не /start з кодом): пересилаємо оператору — так з бота можна просто написати нам
+  if (!code && text && !text.startsWith("/")) {
+    const who = [u?.message?.from?.first_name, u?.message?.from?.username ? `@${u.message.from.username}` : ""].filter(Boolean).join(" ");
+    const op = await getSetting(env.DB, "operator_tg_chat");
+    if (op && op !== String(chat)) {
+      await notifyOperator(env, `💬 ${who || "Клієнт"} (chat ${chat}):\n${text.slice(0, 1500)}`, f).catch(() => {});
+      reply = t("tg.received");
+    }
+  }
   if (code && env.OPERATOR_LINK_CODE && code === env.OPERATOR_LINK_CODE) {
     await setSetting(env.DB, "operator_tg_chat", String(chat));
     reply = t("tg.operator");

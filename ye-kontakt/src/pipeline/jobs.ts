@@ -13,6 +13,8 @@ import { claimRun, ensureReport, recentDiagnosis, finishRun, getBusiness, record
 
 export interface Env extends CallEnv, NotifyEnv {
   TG_WEBHOOK_SECRET?: string;
+  PUBLIC_PHONE?: string;
+  TG_BOT_USERNAME?: string;
   OPERATOR_LINK_CODE?: string;
   DB: D1Database;
   /** пошук: max_concurrency=1 — публічний Overpass не витримує паралелі */
