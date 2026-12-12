@@ -106,10 +106,17 @@ export async function runTestCall(env: CallEnv, phone: string): Promise<string> 
 /** Вебхук OpenAI: приймає лише наші дзвінки (заголовок X-YK-Ref), решту відхиляє. */
 export async function handleOpenAIWebhook(req: Request, env: CallEnv, ctx: { waitUntil(p: Promise<unknown>): void }, f: typeof fetch = fetch): Promise<Response> {
   const body = await req.text();
-  if (!env.OPENAI_WEBHOOK_SECRET || !env.OPENAI_API_KEY) return new Response("not configured", { status: 503 });
-  if (!(await verifyWebhook(env.OPENAI_WEBHOOK_SECRET, req.headers, body))) return new Response("bad signature", { status: 401 });
+  if (!env.OPENAI_WEBHOOK_SECRET || !env.OPENAI_API_KEY) {
+    await recordError(env.DB, "voice_webhook", "config", 1, "OPENAI_WEBHOOK_SECRET or OPENAI_API_KEY missing", true).catch(() => false);
+    return new Response("not configured", { status: 503 });
+  }
+  if (!(await verifyWebhook(env.OPENAI_WEBHOOK_SECRET, req.headers, body))) {
+    await recordError(env.DB, "voice_webhook", "signature", 1, `bad signature; id=${req.headers.get("webhook-id")} ts=${req.headers.get("webhook-timestamp")} body=${body.slice(0, 120)}`, true).catch(() => false);
+    return new Response("bad signature", { status: 401 });
+  }
   let ev: { type?: string; data?: { call_id?: string; sip_headers?: Array<{ name: string; value: string }> } };
   try { ev = JSON.parse(body); } catch { return new Response("bad json", { status: 400 }); }
+  await recordError(env.DB, "voice_webhook", String(ev.type), 1, `call ${ev.data?.call_id ?? "-"}`, false).catch(() => false);
   if (ev.type !== "realtime.call.incoming" || !ev.data?.call_id) return new Response("ignored");
   const callId = ev.data.call_id;
   type Row = { id: string; instructions: string; status: string; openai_call_id: string | null; phone: string; business_id: string };
