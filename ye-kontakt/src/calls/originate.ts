@@ -61,7 +61,7 @@ export async function originate(env: OriginateEnv, to: string, ref: string, f: t
 
 /** Діагностика: довільний GET-метод Zadarma (лише з черги, ззовні недоступно). */
 export async function zadarmaGet(env: OriginateEnv, method: string, params: Record<string, string>, f: typeof fetch = fetch): Promise<string> {
-  if (!/^\/v1\/[a-z_/]+\/$/.test(method)) return "bad method";
+  if (!/^\/v1\/[a-z0-9_/]+\/$/.test(method)) return "bad method";
   const { query, signature } = zadarmaSign(method, params, (env.ZADARMA_SECRET ?? "").trim());
   const r = zadarmaReq(env, `${method}?${query}`, `${(env.ZADARMA_KEY ?? "").trim()}:${signature}`);
   const res = await f(r.url, { headers: r.headers });
