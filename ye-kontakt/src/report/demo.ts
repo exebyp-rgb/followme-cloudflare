@@ -68,7 +68,7 @@ export function renderDemo(biz: Business, d: Diagnosis | null, token: string, no
 <input name="website" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true">
 <button type="submit">${esc(t("demo.book.submit"))}</button></form></section>
 ${where ? `<section><h2>📍 ${esc(where)}</h2><a class="a wide" href="${esc(route)}">${esc(t("demo.route"))}</a></section>` : ""}
-${live ? "" : "<footer>«Є контакт!»</footer>"}`);
+${live ? "" : "<footer>«Одразу»</footer>"}`);
 }
 
 /** Демо не зберігає даних: показує, як виглядатиме підтвердження. */

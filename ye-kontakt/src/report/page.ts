@@ -65,13 +65,13 @@ export function renderReport(biz: Business, d: Diagnosis, token: string, checked
 
   const who = op.name
     ? `Оператор: ${esc(op.name)}${op.email ? `, <a href="mailto:${esc(op.email)}">${esc(op.email)}</a>` : ""}.`
-    : "Команда «Є контакт!».";
+    : "Команда «Одразу».";
 
   return `<!doctype html>
 <html lang="uk"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>Перевірка: ${esc(biz.name)} — Є контакт!</title>
+<title>Перевірка: ${esc(biz.name)} — Одразу</title>
 <style>
 :root{--ink:#1d2330;--mut:#5b6474;--bg:#f6f7f9;--card:#fff;--acc:#0b6bcb;--r3:#b3261e;--r2:#9a5b00;--r1:#5b6474;--ok:#2e7d32}
 *{box-sizing:border-box}body{margin:0;font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:var(--ink);background:var(--bg)}
@@ -91,7 +91,7 @@ h2{font-size:18px;margin:0 0 12px}ul{list-style:none;margin:0;padding:0}
 .btn{display:block;text-align:center;background:var(--acc);color:#fff;text-decoration:none;font-weight:600;padding:14px;border-radius:10px;margin-top:12px;border:0;width:100%;font-size:16px;cursor:pointer}
 footer{color:var(--mut);font-size:13px}footer a{color:var(--mut)}
 </style></head><body><main>
-<div class="brand">Є контакт! <small>— допомагаємо бізнесу не втрачати клієнтів</small></div>
+<div class="brand">Одразу <small>— допомагаємо бізнесу не втрачати клієнтів</small></div>
 <h1>${esc(t("report.title", { name: biz.name }))}</h1>
 <p class="sub">${esc(place)}${date ? ` · перевірено ${date}` : ""}</p>
 ${sell ? painHtml(biz, d, esc) : ""}
