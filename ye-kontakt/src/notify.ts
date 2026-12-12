@@ -1,10 +1,12 @@
-import { zadarmaSign } from "./calls/originate";
+import { zadarmaReq, zadarmaSign } from "./calls/originate";
 
 export interface NotifyEnv {
   DB: D1Database;
   TG_BOT_TOKEN?: string;
   ZADARMA_KEY?: string;
   ZADARMA_SECRET?: string;
+  ZADARMA_API_BASE?: string;
+  ZADARMA_RELAY_KEY?: string;
   /** телефон оператора для SMS, якщо Telegram недоступний */
   OPERATOR_PHONE?: string;
 }
@@ -23,10 +25,8 @@ export async function sendSms(env: NotifyEnv, to: string, text: string, f: typeo
   if (!env.ZADARMA_KEY || !env.ZADARMA_SECRET) throw new Error("no zadarma keys");
   const method = "/v1/sms/send/";
   const { query, signature } = zadarmaSign(method, { number: to.replace(/^\+/, ""), message: text }, env.ZADARMA_SECRET.trim());
-  const res = await f(`https://api.zadarma.com${method}`, {
-    method: "POST", body: query,
-    headers: { authorization: `${env.ZADARMA_KEY.trim()}:${signature}`, "content-type": "application/x-www-form-urlencoded" },
-  });
+  const r = zadarmaReq(env, method, `${env.ZADARMA_KEY.trim()}:${signature}`);
+  const res = await f(r.url, { method: "POST", body: query, headers: { ...r.headers, "content-type": "application/x-www-form-urlencoded" } });
   const body = await res.text().catch(() => "");
   if (!res.ok || !/"status"\s*:\s*"success"/.test(body)) throw new Error(`sms ${res.status}: ${body.slice(0, 150)}`);
 }

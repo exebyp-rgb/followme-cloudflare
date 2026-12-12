@@ -58,6 +58,8 @@ OUTREACH_ENABLED = "0"
 CALLS_ENABLED = "0"
 OPENAI_REALTIME_MODEL = "gpt-realtime-2.1-mini"
 SIP_PROVIDER = "zadarma"
+# после запуска реле: ZADARMA_API_BASE = "https://relay.odrazu.com.ua" (ops/relay-setup.sh)
+ZADARMA_API_BASE = ""
 OPENAI_PROJECT_ID = "proj_nFw9MAgYysaSXKbFlfUjVI7R"
 OPENAI_VOICE = "cedar"
 

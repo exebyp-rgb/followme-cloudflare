@@ -15,6 +15,17 @@ export interface OriginateEnv {
   ZADARMA_FROM?: string;
   /** номер, який бачить клієнт */
   ZADARMA_CALLER_ID?: string;
+  /** база API: напряму або через українське реле (Zadarma приймає дзвінки лише з UA IP) */
+  ZADARMA_API_BASE?: string;
+  ZADARMA_RELAY_KEY?: string;
+}
+
+/** URL і заголовки запиту до Zadarma — напряму або через реле (підпис від хоста не залежить). */
+export function zadarmaReq(env: { ZADARMA_API_BASE?: string; ZADARMA_RELAY_KEY?: string }, path: string, auth: string): { url: string; headers: Record<string, string> } {
+  const base = (env.ZADARMA_API_BASE || "https://api.zadarma.com").replace(/\/+$/, "");
+  const headers: Record<string, string> = { authorization: auth };
+  if (env.ZADARMA_RELAY_KEY) headers["x-relay-key"] = env.ZADARMA_RELAY_KEY.trim();
+  return { url: base + path, headers };
 }
 
 export const providerConfigured = (env: OriginateEnv) =>
@@ -40,7 +51,8 @@ export async function originate(env: OriginateEnv, to: string, ref: string, f: t
   const params: Record<string, string> = { from: env.ZADARMA_FROM!, to: to.startsWith("+") ? to : `+${to}`, predicted: "1" };
   if (env.ZADARMA_CALLER_ID) params.sip = env.ZADARMA_CALLER_ID;
   const { query, signature } = zadarmaSign(method, params, env.ZADARMA_SECRET!.trim());
-  const res = await f(`https://api.zadarma.com${method}?${query}`, { headers: { authorization: `${env.ZADARMA_KEY!.trim()}:${signature}` } });
+  const r = zadarmaReq(env, `${method}?${query}`, `${env.ZADARMA_KEY!.trim()}:${signature}`);
+  const res = await f(r.url, { headers: r.headers });
   const text = await res.text().catch(() => "");
   if (!res.ok || !/"status"\s*:\s*"success"/.test(text)) throw new Error(`zadarma ${res.status}: ${text.slice(0, 200)}`);
 }
@@ -49,7 +61,8 @@ export async function originate(env: OriginateEnv, to: string, ref: string, f: t
 export async function zadarmaGet(env: OriginateEnv, method: string, params: Record<string, string>, f: typeof fetch = fetch): Promise<string> {
   if (!/^\/v1\/[a-z_/]+\/$/.test(method)) return "bad method";
   const { query, signature } = zadarmaSign(method, params, (env.ZADARMA_SECRET ?? "").trim());
-  const res = await f(`https://api.zadarma.com${method}?${query}`, { headers: { authorization: `${(env.ZADARMA_KEY ?? "").trim()}:${signature}` } });
+  const r = zadarmaReq(env, `${method}?${query}`, `${(env.ZADARMA_KEY ?? "").trim()}:${signature}`);
+  const res = await f(r.url, { headers: r.headers });
   return `${res.status} ${(await res.text()).slice(0, 1500)}`;
 }
 
@@ -58,6 +71,7 @@ export async function zadarmaPing(env: OriginateEnv, f: typeof fetch = fetch): P
   const key = (env.ZADARMA_KEY ?? "").trim(), secret = (env.ZADARMA_SECRET ?? "").trim();
   const method = "/v1/info/balance/";
   const { query, signature } = zadarmaSign(method, {}, secret);
-  const res = await f(`https://api.zadarma.com${method}?${query}`, { headers: { authorization: `${key}:${signature}` } });
+  const r = zadarmaReq(env, `${method}?${query}`, `${key}:${signature}`);
+  const res = await f(r.url, { headers: r.headers });
   return `${res.status} ${(await res.text()).slice(0, 200)} keylen=${key.length}/${(env.ZADARMA_KEY ?? "").length} seclen=${secret.length}/${(env.ZADARMA_SECRET ?? "").length}`;
 }
