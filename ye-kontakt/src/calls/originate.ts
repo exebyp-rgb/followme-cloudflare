@@ -15,6 +15,7 @@ export interface OriginateEnv {
   ZADARMA_FROM?: string;
   /** номер, який бачить клієнт */
   ZADARMA_CALLER_ID?: string;
+  ZADARMA_SEND_SIP?: string;
   /** база API: напряму або через українське реле (Zadarma приймає дзвінки лише з UA IP) */
   ZADARMA_API_BASE?: string;
   ZADARMA_RELAY_KEY?: string;
@@ -49,7 +50,8 @@ export async function originate(env: OriginateEnv, to: string, ref: string, f: t
   if (!providerConfigured(env)) throw new ProviderNotConfigured(`SIP provider not configured (${env.SIP_PROVIDER ?? "none"}) for ${ref}`);
   const method = "/v1/request/callback/";
   const params: Record<string, string> = { from: env.ZADARMA_FROM!, to: to.startsWith("+") ? to : `+${to}`, predicted: "1" };
-  if (env.ZADARMA_CALLER_ID) params.sip = env.ZADARMA_CALLER_ID;
+  // sip=<логін> змушує Zadarma маршрутизувати через SIP-реєстрацію (її IP); за замовчуванням не передаємо
+  if (env.ZADARMA_CALLER_ID && env.ZADARMA_SEND_SIP === "1") params.sip = env.ZADARMA_CALLER_ID;
   const { query, signature } = zadarmaSign(method, params, env.ZADARMA_SECRET!.trim());
   const r = zadarmaReq(env, `${method}?${query}`, `${env.ZADARMA_KEY!.trim()}:${signature}`);
   const res = await f(r.url, { headers: r.headers });
