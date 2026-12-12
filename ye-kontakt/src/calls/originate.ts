@@ -37,12 +37,20 @@ export function zadarmaSign(method: string, params: Record<string, string>, secr
 export async function originate(env: OriginateEnv, to: string, ref: string, f: typeof fetch = fetch): Promise<void> {
   if (!providerConfigured(env)) throw new ProviderNotConfigured(`SIP provider not configured (${env.SIP_PROVIDER ?? "none"}) for ${ref}`);
   const method = "/v1/request/callback/";
-  const params: Record<string, string> = { from: env.ZADARMA_FROM!, to: to.replace(/^\+/, ""), predicted: "1" };
+  const params: Record<string, string> = { from: env.ZADARMA_FROM!, to: to.startsWith("+") ? to : `+${to}`, predicted: "1" };
   if (env.ZADARMA_CALLER_ID) params.sip = env.ZADARMA_CALLER_ID;
   const { query, signature } = zadarmaSign(method, params, env.ZADARMA_SECRET!.trim());
   const res = await f(`https://api.zadarma.com${method}?${query}`, { headers: { authorization: `${env.ZADARMA_KEY!.trim()}:${signature}` } });
   const text = await res.text().catch(() => "");
   if (!res.ok || !/"status"\s*:\s*"success"/.test(text)) throw new Error(`zadarma ${res.status}: ${text.slice(0, 200)}`);
+}
+
+/** Діагностика: довільний GET-метод Zadarma (лише з черги, ззовні недоступно). */
+export async function zadarmaGet(env: OriginateEnv, method: string, params: Record<string, string>, f: typeof fetch = fetch): Promise<string> {
+  if (!/^\/v1\/[a-z_/]+\/$/.test(method)) return "bad method";
+  const { query, signature } = zadarmaSign(method, params, (env.ZADARMA_SECRET ?? "").trim());
+  const res = await f(`https://api.zadarma.com${method}?${query}`, { headers: { authorization: `${(env.ZADARMA_KEY ?? "").trim()}:${signature}` } });
+  return `${res.status} ${(await res.text()).slice(0, 1500)}`;
 }
 
 /** Перевірка ключів: GET /v1/info/balance/ (без параметрів). */
