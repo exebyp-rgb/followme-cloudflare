@@ -266,6 +266,7 @@ export class CallSession {
   private seen = new Set<string>();
   private outbound = false;
   private waitForHello = false;
+  private responding = false;
   private heard = false;
   private startedAt = 0;
 
@@ -279,9 +280,13 @@ export class CallSession {
       await this.state.storage.setAlarm((this.startedAt || Date.now()) + MAX_CALL_MS);
       return;
     }
-    if (ev.type === "response.done" && this.pendingReply) {
-      this.pendingReply = false;
-      this.ws?.send(JSON.stringify({ type: "response.create" }));
+    if (ev.type === "response.created") { this.responding = true; return; }
+    if (ev.type === "response.done") {
+      this.responding = false;
+      if (this.pendingReply) {
+        this.pendingReply = false;
+        this.ws?.send(JSON.stringify({ type: "response.create" }));
+      }
       return;
     }
     // виклик інструмента: беремо з будь-якої з двох подій, без повторів
@@ -300,7 +305,9 @@ export class CallSession {
     try { args = JSON.parse(fc.arguments || "{}"); } catch { /* ignore */ }
     const output = await applyTool(this.env, this.ref, fc.name, args);
     this.ws?.send(JSON.stringify({ type: "conversation.item.create", item: { type: "function_call_output", call_id: fc.call_id, output } }));
-    this.pendingReply = true; // нова відповідь — лише після завершення поточної
+    // нова відповідь — після завершення поточної; якщо вона вже завершилась (інструмент виконувався довго) — одразу
+    if (this.responding) this.pendingReply = true;
+    else this.ws?.send(JSON.stringify({ type: "response.create" }));
   }
 
   async alarm() {
