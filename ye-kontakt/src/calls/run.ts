@@ -240,8 +240,10 @@ export class CallSession {
     this.startedAt = Date.now();
     await this.state.storage.put({ ref, callId, startedAt: this.startedAt });
     // вихідний: якщо ніхто не озвався за SILENCE_HANGUP_SEC — кладемо трубку, не говоримо в порожнечу
+    // 0 = клієнт уже взяв трубку (дзвонить Asterisk): Андрій говорить першим, без правила тиші
     const silence = Number(this.env.SILENCE_HANGUP_SEC ?? "2") * 1000;
-    await this.state.storage.setAlarm(Date.now() + (this.outbound ? silence : MAX_CALL_MS));
+    this.waitForHello = this.outbound && silence > 0;
+    await this.state.storage.setAlarm(Date.now() + (this.waitForHello ? silence : MAX_CALL_MS));
     const resp = await fetch(`${OPENAI}/realtime?call_id=${encodeURIComponent(callId)}`, {
       headers: { Upgrade: "websocket", authorization: `Bearer ${this.env.OPENAI_API_KEY}` },
     });
@@ -256,13 +258,14 @@ export class CallSession {
     ws.addEventListener("message", (m) => { this.onMessage(String(m.data)).catch((e) => recordError(this.env.DB, "call_tool", ref, 1, String(e), false)); });
     ws.addEventListener("close", () => { this.finish("done").catch(() => {}); });
     // вхідний: вітаємось першими; вихідний: чекаємо «Алло» (відповідь створить VAD)
-    if (!this.outbound) ws.send(JSON.stringify({ type: "response.create" }));
+    if (!this.waitForHello) ws.send(JSON.stringify({ type: "response.create" }));
     return new Response("started");
   }
 
   private pendingReply = false;
   private seen = new Set<string>();
   private outbound = false;
+  private waitForHello = false;
   private heard = false;
   private startedAt = 0;
 
@@ -305,7 +308,7 @@ export class CallSession {
     this.ref ||= (s.get("ref") as string) ?? "";
     this.callId ||= (s.get("callId") as string) ?? "";
     const heard = this.heard || (await this.state.storage.get<boolean>("heard")) === true;
-    if (!this.ref.startsWith("in:") && !heard) await setCall(this.env.DB, this.ref, { outcome: "no_answer" }).catch(() => {});
+    if (!this.ref.startsWith("in:") && !heard && Number(this.env.SILENCE_HANGUP_SEC ?? "2") > 0) await setCall(this.env.DB, this.ref, { outcome: "no_answer" }).catch(() => {});
     await recordError(this.env.DB, "call_end", this.ref, 1, heard ? "alarm" : "silence hangup", false).catch(() => false);
     if (this.callId && this.env.OPENAI_API_KEY) await callAction(this.env.OPENAI_API_KEY, this.callId, "hangup", {}, fetch, 1).catch(() => {});
     try { this.ws?.close(1000, "end"); } catch { /* ignore */ }

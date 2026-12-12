@@ -77,3 +77,21 @@ describe("zadarma", () => {
     expect(providerConfigured({ SIP_PROVIDER: "zadarma", ZADARMA_KEY: "k", ZADARMA_SECRET: "s", ZADARMA_FROM: "100" })).toBe(true);
   });
 });
+
+describe("originateAsterisk", () => {
+  it("POSTs ARI originate via relay with key and ref", async () => {
+    const { originateAsterisk } = await import("../src/calls/originate");
+    let url = "", init: RequestInit = {};
+    const f = (async (u: string, i: RequestInit) => { url = u; init = i; return new Response("{}", { status: 200 }); }) as unknown as typeof fetch;
+    await originateAsterisk({ ZADARMA_API_BASE: "https://relay.example", ZADARMA_RELAY_KEY: "k" }, "380501112233", "ref1", f);
+    expect(url).toContain("https://relay.example/ari/channels?");
+    expect(decodeURIComponent(url)).toContain("endpoint=PJSIP/+380501112233@zadarma");
+    expect((init.headers as Record<string, string>)["x-relay-key"]).toBe("k");
+    expect((init.headers as Record<string, string>).authorization).toBeUndefined();
+    expect(String(init.body)).toContain("ref1");
+  });
+  it("rejects non-UA mobile format", async () => {
+    const { originateAsterisk } = await import("../src/calls/originate");
+    await expect(originateAsterisk({}, "+12345", "r", fetch)).rejects.toThrow("bad number");
+  });
+});

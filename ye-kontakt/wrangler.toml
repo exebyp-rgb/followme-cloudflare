@@ -62,8 +62,10 @@ SIP_PROVIDER = "zadarma"
 ZADARMA_API_BASE = "https://relay.odrazu.com.ua"
 OPENAI_PROJECT_ID = "proj_nFw9MAgYysaSXKbFlfUjVI7R"
 OPENAI_VOICE = "cedar"
-# вихідний: тиша N с після з'єднання → кладемо трубку (на час тестів 2)
-SILENCE_HANGUP_SEC = "2"
+# вихідний: тиша N с → кладемо трубку; 0 = клієнт уже відповів (Asterisk), Андрій говорить першим
+SILENCE_HANGUP_SEC = "0"
+# дзвінки йдуть через Asterisk у Києві (ops/asterisk-bridge.sh)
+CALL_VIA = "asterisk"
 
 # Справжній браузер для форм
 [browser]

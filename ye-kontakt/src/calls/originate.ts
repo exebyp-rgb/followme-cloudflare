@@ -16,6 +16,8 @@ export interface OriginateEnv {
   /** номер, який бачить клієнт */
   ZADARMA_CALLER_ID?: string;
   ZADARMA_SEND_SIP?: string;
+  /** "asterisk": дзвонить Asterisk на нашому київському сервері (ARI через реле), а не Zadarma callback */
+  CALL_VIA?: string;
   /** база API: напряму або через українське реле (Zadarma приймає дзвінки лише з UA IP) */
   ZADARMA_API_BASE?: string;
   ZADARMA_RELAY_KEY?: string;
@@ -46,8 +48,23 @@ export function zadarmaSign(method: string, params: Record<string, string>, secr
   return { query, signature: Buffer.from(mac).toString("base64") };
 }
 
+/**
+ * Дзвінок з України: Asterisk (внутрішній 101, зареєстрований з Києва) набирає клієнта,
+ * після відповіді з'єднує з внутрішнім 100 → OpenAI. Zadarma пропускає мобільні UA лише так.
+ */
+export async function originateAsterisk(env: OriginateEnv, to: string, ref: string, f: typeof fetch = fetch): Promise<void> {
+  const num = to.startsWith("+") ? to : `+${to}`;
+  if (!/^\+380\d{9}$/.test(num)) throw new Error(`bad number ${num}`);
+  const q = new URLSearchParams({ endpoint: `PJSIP/${num}@zadarma`, context: "outbound", extension: "s", priority: "1", timeout: "30" });
+  const r = zadarmaReq(env, `/ari/channels?${q}`, "");
+  delete r.headers.authorization;
+  const res = await f(r.url, { method: "POST", headers: { ...r.headers, "content-type": "application/json" }, body: JSON.stringify({ variables: { YK_REF: ref } }) });
+  if (!res.ok) throw new Error(`asterisk ${res.status}: ${(await res.text().catch(() => "")).slice(0, 200)}`);
+}
+
 export async function originate(env: OriginateEnv, to: string, ref: string, f: typeof fetch = fetch): Promise<void> {
   if (!providerConfigured(env)) throw new ProviderNotConfigured(`SIP provider not configured (${env.SIP_PROVIDER ?? "none"}) for ${ref}`);
+  if (env.CALL_VIA === "asterisk") return originateAsterisk(env, to, ref, f);
   const method = "/v1/request/callback/";
   const params: Record<string, string> = { from: env.ZADARMA_FROM!, to: to.startsWith("+") ? to : `+${to}`, predicted: "1" };
   // sip=<логін> змушує Zadarma маршрутизувати через SIP-реєстрацію (її IP); за замовчуванням не передаємо
