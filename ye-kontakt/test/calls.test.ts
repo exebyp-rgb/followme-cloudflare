@@ -68,7 +68,7 @@ import { createHash, createHmac } from "node:crypto";
 describe("zadarma", () => {
   it("signature = base64(hex hmac-sha1(method+query+md5(query)))", () => {
     const { query, signature } = zadarmaSign("/v1/request/callback/", { to: "380671234567", from: "100", predicted: "1" }, "sec");
-    expect(query).toBe("from=100&predicted=1&to=380671234567");
+    expect(query).toBe("format=json&from=100&predicted=1&to=380671234567");
     const md5 = createHash("md5").update(query).digest("hex");
     expect(Buffer.from(signature, "base64").toString()).toBe(createHmac("sha1", "sec").update("/v1/request/callback/" + query + md5).digest("hex"));
   });

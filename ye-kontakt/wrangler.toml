@@ -3,6 +3,9 @@ main = "src/index.ts"
 compatibility_date = "2025-11-01"
 compatibility_flags = ["nodejs_compat"]
 
+# Власний домен (workers.dev теж лишається робочим)
+# routes = [{ pattern = "odrazu.com.ua", custom_domain = true }]  # увімкнути, коли видалимо старі DNS-записи
+
 # Тексти з texts/uk.md збираються перед кожним деплоєм
 [build]
 command = "node scripts/texts.mjs"

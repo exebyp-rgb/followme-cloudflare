@@ -22,10 +22,10 @@ export async function sendTelegram(env: NotifyEnv, chatId: string, text: string,
 export async function sendSms(env: NotifyEnv, to: string, text: string, f: typeof fetch = fetch): Promise<void> {
   if (!env.ZADARMA_KEY || !env.ZADARMA_SECRET) throw new Error("no zadarma keys");
   const method = "/v1/sms/send/";
-  const { query, signature } = zadarmaSign(method, { number: to.replace(/^\+/, ""), message: text }, env.ZADARMA_SECRET);
+  const { query, signature } = zadarmaSign(method, { number: to.replace(/^\+/, ""), message: text }, env.ZADARMA_SECRET.trim());
   const res = await f(`https://api.zadarma.com${method}`, {
     method: "POST", body: query,
-    headers: { authorization: `${env.ZADARMA_KEY}:${signature}`, "content-type": "application/x-www-form-urlencoded" },
+    headers: { authorization: `${env.ZADARMA_KEY.trim()}:${signature}`, "content-type": "application/x-www-form-urlencoded" },
   });
   const body = await res.text().catch(() => "");
   if (!res.ok || !/"status"\s*:\s*"success"/.test(body)) throw new Error(`sms ${res.status}: ${body.slice(0, 150)}`);

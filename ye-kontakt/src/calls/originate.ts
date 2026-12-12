@@ -27,6 +27,7 @@ const enc = (s: string) => encodeURIComponent(s).replace(/%20/g, "+").replace(/[
 
 /** Підпис Zadarma: base64( hex( HMAC-SHA1(method + params + md5(params), secret) ) ), params відсортовані за ключем. */
 export function zadarmaSign(method: string, params: Record<string, string>, secret: string): { query: string; signature: string } {
+  params = { format: "json", ...params }; // офіційні клієнти Zadarma завжди додають format і підписують його
   const query = Object.keys(params).sort().map((k) => `${enc(k)}=${enc(params[k])}`).join("&");
   const md5 = createHash("md5").update(query).digest("hex");
   const mac = createHmac("sha1", secret).update(method + query + md5).digest("hex");
@@ -38,8 +39,17 @@ export async function originate(env: OriginateEnv, to: string, ref: string, f: t
   const method = "/v1/request/callback/";
   const params: Record<string, string> = { from: env.ZADARMA_FROM!, to: to.replace(/^\+/, ""), predicted: "1" };
   if (env.ZADARMA_CALLER_ID) params.sip = env.ZADARMA_CALLER_ID;
-  const { query, signature } = zadarmaSign(method, params, env.ZADARMA_SECRET!);
-  const res = await f(`https://api.zadarma.com${method}?${query}`, { headers: { authorization: `${env.ZADARMA_KEY}:${signature}` } });
+  const { query, signature } = zadarmaSign(method, params, env.ZADARMA_SECRET!.trim());
+  const res = await f(`https://api.zadarma.com${method}?${query}`, { headers: { authorization: `${env.ZADARMA_KEY!.trim()}:${signature}` } });
   const text = await res.text().catch(() => "");
   if (!res.ok || !/"status"\s*:\s*"success"/.test(text)) throw new Error(`zadarma ${res.status}: ${text.slice(0, 200)}`);
+}
+
+/** Перевірка ключів: GET /v1/info/balance/ (без параметрів). */
+export async function zadarmaPing(env: OriginateEnv, f: typeof fetch = fetch): Promise<string> {
+  const key = (env.ZADARMA_KEY ?? "").trim(), secret = (env.ZADARMA_SECRET ?? "").trim();
+  const method = "/v1/info/balance/";
+  const { signature } = zadarmaSign(method, {}, secret);
+  const res = await f(`https://api.zadarma.com${method}`, { headers: { authorization: `${key}:${signature}` } });
+  return `${res.status} ${(await res.text()).slice(0, 200)} keylen=${key.length}/${(env.ZADARMA_KEY ?? "").length} seclen=${secret.length}/${(env.ZADARMA_SECRET ?? "").length}`;
 }
