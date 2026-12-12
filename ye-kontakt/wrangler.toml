@@ -62,6 +62,8 @@ SIP_PROVIDER = "zadarma"
 ZADARMA_API_BASE = "https://relay.odrazu.com.ua"
 OPENAI_PROJECT_ID = "proj_nFw9MAgYysaSXKbFlfUjVI7R"
 OPENAI_VOICE = "cedar"
+# вихідний: тиша N с після з'єднання → кладемо трубку (на час тестів 2)
+SILENCE_HANGUP_SEC = "2"
 
 # Справжній браузер для форм
 [browser]

@@ -12,6 +12,8 @@ export interface CallEnv extends OriginateEnv {
   OPENAI_WEBHOOK_SECRET?: string;
   OPENAI_REALTIME_MODEL?: string;
   OPENAI_VOICE?: string;
+  /** вихідний: покласти трубку, якщо ніхто не озвався за стільки секунд */
+  SILENCE_HANGUP_SEC?: string;
   CALL_SESSION?: DurableObjectNamespace;
   /** черга задач: сюди ставимо надсилання звіту після згоди */
   SCAN_QUEUE?: Queue<any>;
@@ -223,6 +225,8 @@ export async function applyTool(env: CallEnv, ref: string, name: string, args: R
  * Sideband-сесія одного дзвінка: слухає виклики інструментів, починає розмову першою,
  * кладе трубку після end_call або через 150 с.
  */
+const MAX_CALL_MS = 150_000;
+
 export class CallSession {
   private ws: WebSocket | null = null;
   private ref = "";
@@ -232,8 +236,12 @@ export class CallSession {
   async fetch(req: Request): Promise<Response> {
     const { ref, callId } = (await req.json()) as { ref: string; callId: string };
     this.ref = ref; this.callId = callId;
-    await this.state.storage.put({ ref, callId });
-    await this.state.storage.setAlarm(Date.now() + 150_000);
+    this.outbound = !ref.startsWith("in:");
+    this.startedAt = Date.now();
+    await this.state.storage.put({ ref, callId, startedAt: this.startedAt });
+    // вихідний: якщо ніхто не озвався за SILENCE_HANGUP_SEC — кладемо трубку, не говоримо в порожнечу
+    const silence = Number(this.env.SILENCE_HANGUP_SEC ?? "2") * 1000;
+    await this.state.storage.setAlarm(Date.now() + (this.outbound ? silence : MAX_CALL_MS));
     const resp = await fetch(`${OPENAI}/realtime?call_id=${encodeURIComponent(callId)}`, {
       headers: { Upgrade: "websocket", authorization: `Bearer ${this.env.OPENAI_API_KEY}` },
     });
@@ -247,17 +255,27 @@ export class CallSession {
     this.ws = ws;
     ws.addEventListener("message", (m) => { this.onMessage(String(m.data)).catch((e) => recordError(this.env.DB, "call_tool", ref, 1, String(e), false)); });
     ws.addEventListener("close", () => { this.finish("done").catch(() => {}); });
-    // вихідний дзвінок: говоримо першими
-    ws.send(JSON.stringify({ type: "response.create" }));
+    // вхідний: вітаємось першими; вихідний: чекаємо «Алло» (відповідь створить VAD)
+    if (!this.outbound) ws.send(JSON.stringify({ type: "response.create" }));
     return new Response("started");
   }
 
   private pendingReply = false;
   private seen = new Set<string>();
+  private outbound = false;
+  private heard = false;
+  private startedAt = 0;
 
   private async onMessage(raw: string) {
     let ev: { type?: string; name?: string; call_id?: string; arguments?: string; item?: { type?: string; name?: string; call_id?: string; arguments?: string } };
     try { ev = JSON.parse(raw); } catch { return; }
+    if (ev.type === "input_audio_buffer.speech_started" && !this.heard) {
+      this.heard = true;
+      await this.state.storage.put("heard", true);
+      await recordError(this.env.DB, "call_heard", this.ref, 1, `speech after ${Date.now() - this.startedAt} ms`, false).catch(() => false);
+      await this.state.storage.setAlarm((this.startedAt || Date.now()) + MAX_CALL_MS);
+      return;
+    }
     if (ev.type === "response.done" && this.pendingReply) {
       this.pendingReply = false;
       this.ws?.send(JSON.stringify({ type: "response.create" }));
@@ -286,6 +304,9 @@ export class CallSession {
     const s = await this.state.storage.get<string>(["ref", "callId"]);
     this.ref ||= (s.get("ref") as string) ?? "";
     this.callId ||= (s.get("callId") as string) ?? "";
+    const heard = this.heard || (await this.state.storage.get<boolean>("heard")) === true;
+    if (!this.ref.startsWith("in:") && !heard) await setCall(this.env.DB, this.ref, { outcome: "no_answer" }).catch(() => {});
+    await recordError(this.env.DB, "call_end", this.ref, 1, heard ? "alarm" : "silence hangup", false).catch(() => false);
     if (this.callId && this.env.OPENAI_API_KEY) await callAction(this.env.OPENAI_API_KEY, this.callId, "hangup", {}, fetch, 1).catch(() => {});
     try { this.ws?.close(1000, "end"); } catch { /* ignore */ }
     await this.finish("done");
