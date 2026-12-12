@@ -3,7 +3,8 @@ import { handleBatch, type Env, type Job } from "./pipeline/jobs";
 import { dedupeKey, nicheReport } from "./ranking";
 import { getBusiness, getReport, getReportRef, listInterest, markReport, recordError, suppressBusiness } from "./db";
 import { renderOptoutConfirm, renderReport, renderSimple } from "./report/page";
-import { renderDemo, renderDemoDone } from "./report/demo";
+import { renderDemo, renderDemoDone, renderLiveDone } from "./report/demo";
+import { getClient, parseBooking, saveBooking, handleTelegram } from "./booking";
 import type { Diagnosis } from "./types";
 import { t } from "./texts";
 import { handleOpenAIWebhook, runCallJob, sweepCalls } from "./calls/run";
@@ -70,8 +71,18 @@ async function publicRoutes(req: Request, url: URL, env: Env): Promise<Response 
     const rep = await getReport(env.DB, pg[1]);
     const biz = rep ? await getBusiness(env.DB, rep.businessId) : null;
     if (!rep || !biz) return html(renderSimple("Сторінку не знайдено", "Можливо, посилання застаріло."), 404);
-    if (!pg[2] && method === "GET") return html(renderDemo(biz, rep.d, pg[1]));
-    if (pg[2] && method === "POST") return html(renderDemoDone(biz, pg[1]));
+    const client = await getClient(env.DB, biz.id).catch(() => null);
+    if (!pg[2] && method === "GET") return html(renderDemo(biz, rep.d, pg[1], new Date(), !!client));
+    if (pg[2] && method === "POST") {
+      if (!client) return html(renderDemoDone(biz, pg[1])); // демо нічого не зберігає
+      const b = parseBooking(await req.formData().catch(() => new FormData()), biz.niche);
+      if (!b) return html(renderDemo(biz, rep.d, pg[1], new Date(), true, t("live.error")), 400);
+      const id = await saveBooking(env.DB, biz.id, b);
+      if (id === null) return html(renderDemo(biz, rep.d, pg[1], new Date(), true, t("live.limit")), 429);
+      // доставка — через чергу з повторами; запис уже збережено, тож клієнт бачить успіх
+      await Promise.resolve().then(() => env.SCAN_QUEUE.send({ type: "notify", bookingId: id })).catch((e) => recordError(env.DB, "notify_enqueue", String(id), 1, String(e), true));
+      return html(renderLiveDone(biz, b));
+    }
     return html(renderSimple("Помилка", "Невідома дія."), 405);
   }
 
@@ -87,6 +98,9 @@ async function publicRoutes(req: Request, url: URL, env: Env): Promise<Response 
     const form = await req.formData().catch(() => null);
     const plan = String(form?.get("plan") ?? "");
     await markReport(env.DB, token, "interest", plan);
+    const base = (env.PUBLIC_BASE_URL ?? "").replace(/\/$/, "");
+    const text = t("notify.interest", { name: biz.name, city: biz.city, plan: plan === "callback" ? "передзвонити" : "підключити", phone: biz.phone ?? "—", url: `${base}/r/${token}` });
+    await Promise.resolve().then(() => env.SCAN_QUEUE.send({ type: "notify_op", text })).catch(() => {}); // заявка вже збережена
     return html(plan === "callback"
       ? renderSimple("Дякуємо!", t("report.thanks.callback"))
       : renderSimple("Дякуємо!", t("report.thanks.start")));
@@ -99,6 +113,7 @@ export default {
     const url = new URL(req.url);
     if (url.pathname === "/health") return json({ ok: true, service: "ye-kontakt" });
     if (url.pathname === "/voice/openai" && req.method === "POST") return handleOpenAIWebhook(req, env, ctx);
+    if (url.pathname === "/tg/webhook" && req.method === "POST") return handleTelegram(req, env);
     const pub = await publicRoutes(req, url, env);
     if (pub) return pub;
     if (!url.pathname.startsWith("/admin/")) return json({ error: "not found" }, 404);

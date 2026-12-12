@@ -2,12 +2,16 @@ import type { Business } from "../types";
 import { nicheByCode } from "../niches";
 import { runFormJob } from "../outreach/forms";
 import { runCallJob, runTestCall, type CallEnv } from "../calls/run";
+import { runNotifyBooking } from "../booking";
+import { notifyOperator, type NotifyEnv } from "../notify";
 import { fetchOsm } from "../sources/osm";
 import { fetchGoogle } from "../sources/google";
 import { analyzeSite, fetchSiteChecked, firstUrl } from "../checks/site";
 import { claimRun, ensureReport, recentDiagnosis, finishRun, getBusiness, recordError, saveDiagnosis, upsertBusinesses } from "../db";
 
-export interface Env extends CallEnv {
+export interface Env extends CallEnv, NotifyEnv {
+  TG_WEBHOOK_SECRET?: string;
+  OPERATOR_LINK_CODE?: string;
   DB: D1Database;
   /** пошук: max_concurrency=1 — публічний Overpass не витримує паралелі */
   DISCOVER_QUEUE: Queue<Job>;
@@ -30,13 +34,28 @@ export type Job =
   | { type: "diagnose"; businessId: string; force?: boolean }
   | { type: "form"; businessId: string; dryRun: boolean }
   | { type: "call"; businessId: string; dryRun: boolean }
-  | { type: "call_test"; phone: string };
+  | { type: "call_test"; phone: string }
+  | { type: "notify"; bookingId: number }
+  | { type: "notify_op"; text: string }
+  | { type: "tg_setup" };
 
 export const MAX_ATTEMPTS = 3;
 export const RECHECK_DAYS = 7;
 
 /** Обробляє одну задачу. Кидає виняток → черга повторить. */
-export async function runJob(job: Job, env: Env, deps = { fetch: fetch as typeof fetch }): Promise<void> {
+export async function runJob(job: Job, env: Env, deps = { fetch: fetch as typeof fetch }, attempt = 1): Promise<void> {
+  if (job.type === "notify") return runNotifyBooking(env, job.bookingId, attempt >= MAX_ATTEMPTS, deps.fetch);
+  if (job.type === "notify_op") { await notifyOperator(env, job.text, deps.fetch); return; }
+  if (job.type === "tg_setup") {
+    // реєструє вебхук бота на нашу адресу з секретом
+    const base = (env.PUBLIC_BASE_URL ?? "").replace(/\/$/, "");
+    const res = await deps.fetch(`https://api.telegram.org/bot${env.TG_BOT_TOKEN}/setWebhook`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ url: `${base}/tg/webhook`, secret_token: env.TG_WEBHOOK_SECRET, allowed_updates: ["message"] }),
+    });
+    await recordError(env.DB, "tg_setup", base, 1, `${res.status} ${(await res.text()).slice(0, 200)}`, false);
+    return;
+  }
   if (job.type === "form") return runFormJob(env, job.businessId, job.dryRun !== false);
   if (job.type === "call_test") { await recordError(env.DB, "call_test", job.phone, 1, await runTestCall(env, job.phone), false); return; }
   if (job.type === "call") { await runCallJob(env, job.businessId, job.dryRun !== false); return; }
@@ -81,14 +100,14 @@ export async function runJob(job: Job, env: Env, deps = { fetch: fetch as typeof
 }
 
 function refOf(job: Job): string {
-  return job.type === "discover" ? `${job.source}:${job.niche}:${job.city}` : job.type === "call_test" ? "call_test" : `${job.type}:${job.businessId}`;
+  return job.type === "discover" ? `${job.source}:${job.niche}:${job.city}` : job.type === "call_test" ? "call_test" : job.type === "notify" ? `notify:${job.bookingId}` : job.type === "notify_op" || job.type === "tg_setup" ? job.type : `${job.type}:${job.businessId}`;
 }
 
 /** Споживач черги: кожне повідомлення ізольоване, backoff 30с → 2хв → 8хв, потім фінальна помилка. */
 export async function handleBatch(batch: MessageBatch<Job>, env: Env): Promise<void> {
   await Promise.all(batch.messages.map(async (msg) => {
     try {
-      await runJob(msg.body, env);
+      await runJob(msg.body, env, undefined, msg.attempts);
       msg.ack();
     } catch (e) {
       const final = msg.attempts >= MAX_ATTEMPTS;
