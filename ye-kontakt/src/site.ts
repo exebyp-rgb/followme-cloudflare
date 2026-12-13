@@ -43,7 +43,9 @@ a{color:var(--acc)}
 .top a{color:#fff;text-decoration:none;opacity:.9;font-size:15px}.top .logo{font-weight:800;font-size:20px;opacity:1;margin-right:auto}.top .logo small{font-size:11px;font-weight:600;letter-spacing:1.5px;opacity:.75;margin-left:4px}
 header.hero{background:linear-gradient(135deg,#0b6bcb,#0a4f96);color:#fff;padding:36px 20px 40px}
 .w{max-width:720px;margin:0 auto}
-h1{font-size:30px;line-height:1.2;margin:0 0 14px}header.hero p{opacity:.92;margin:0}
+h1{font-size:30px;line-height:1.2;margin:0 0 14px}header.hero h1{font-size:34px}header.hero p{opacity:.95;margin:0;font-size:18px}
+.cta{margin-top:22px}.cta .btn{background:#fff;color:#0a4f96}.cta .btn.ghost{background:transparent;color:#fff;border:2px solid rgba(255,255,255,.7)}
+.norisk ul{list-style:none;padding:0}.norisk li{padding-left:30px;position:relative;margin:10px 0}.norisk li:before{content:"✓";position:absolute;left:0;top:0;color:#1a8f3c;font-weight:800;font-size:19px}
 section,article{background:#fff;border-radius:14px;padding:22px;margin:18px auto;max-width:720px;box-shadow:0 1px 2px rgba(0,0,0,.06)}
 article h1{font-size:26px}article h2{font-size:19px;margin:22px 0 8px}
 h2{font-size:20px;margin:0 0 12px}ol,ul{margin:0;padding-left:22px}li{margin:6px 0}
