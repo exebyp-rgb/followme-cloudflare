@@ -5,6 +5,7 @@ import { getBusiness, getReport, getReportRef, listInterest, markReport, recordE
 import { renderOptoutConfirm, renderReport, renderSimple } from "./report/page";
 import { renderDemo, renderDemoDone, renderLiveDone } from "./report/demo";
 import { renderHome } from "./report/home";
+import { parseContact, renderContacts, renderPage, saveContact } from "./site";
 import { getClient, parseBooking, saveBooking, handleTelegram } from "./booking";
 import type { Diagnosis } from "./types";
 import { t } from "./texts";
@@ -117,9 +118,24 @@ export default {
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(req.url);
     if (url.pathname === "/health") return json({ ok: true, service: "odrazu" });
-    if (url.pathname === "/" && (req.method === "GET" || req.method === "HEAD")) {
-      return new Response(renderHome({ name: env.OPERATOR_NAME, email: env.OPERATOR_EMAIL, phone: env.PUBLIC_PHONE, tgBot: env.TG_BOT_USERNAME }),
-        { headers: { "content-type": "text/html; charset=utf-8", ...SECURITY_HEADERS, "x-robots-tag": "index, follow", "cache-control": "public, max-age=300" } });
+    const op = { name: env.OPERATOR_NAME, email: env.OPERATOR_EMAIL, phone: env.PUBLIC_PHONE, tgBot: env.TG_BOT_USERNAME };
+    const site = (body: string, status = 200) => new Response(body,
+      { status, headers: { "content-type": "text/html; charset=utf-8", ...SECURITY_HEADERS, "x-robots-tag": "index, follow", "cache-control": status === 200 ? "public, max-age=300" : "no-store" } });
+    if (url.pathname === "/" && (req.method === "GET" || req.method === "HEAD")) return site(renderHome(op));
+    const pageName = url.pathname.match(/^\/(about|terms|privacy|refund)\/?$/)?.[1];
+    if (pageName && (req.method === "GET" || req.method === "HEAD")) return site(renderPage(pageName, op)!);
+    if ((url.pathname === "/contacts" || url.pathname === "/contacts/") && (req.method === "GET" || req.method === "HEAD")) return site(renderContacts(op));
+    if (url.pathname === "/contacts" && req.method === "POST") {
+      const form = await req.formData().catch(() => null);
+      const msg = form ? parseContact(form) : null;
+      if (!msg) {
+        // пастка для ботів — тихо «успіх»; невалідні поля — показуємо помилку зі збереженими значеннями
+        if (form && String(form.get("website") ?? "").trim()) return site(renderContacts(op, "sent"));
+        return site(renderContacts(op, "error", form ? { name: String(form.get("name") ?? ""), contact: String(form.get("contact") ?? ""), message: String(form.get("message") ?? "") } : {}), 400);
+      }
+      if (!(await saveContact(env.DB, msg, req.headers.get("cf-connecting-ip") ?? ""))) return site(renderContacts(op, "error", msg), 429);
+      await env.SCAN_QUEUE.send({ type: "notify_op", text: t("notify.contact", { ...msg }) }).catch(() => {});
+      return site(renderContacts(op, "sent"));
     }
     if (url.pathname === "/example" && req.method === "GET") {
       // Приклад сторінки запису на вигаданому СТО (нічого не зберігає)
