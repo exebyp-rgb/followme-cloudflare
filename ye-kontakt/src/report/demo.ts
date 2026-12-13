@@ -44,7 +44,9 @@ const shell = (title: string, body: string) => `<!doctype html><html lang="uk"><
 /** Демо-сторінка запису бізнесу — те, що ми продаємо. Працює без JavaScript. */
 export function renderDemo(biz: Business, d: Diagnosis | null, token: string, now = new Date(), live = false, notice = ""): string {
   const phone = d?.contacts.phones[0] ?? biz.phone;
-  const tg = firstLink(d, biz, "telegram");
+  // Telegram відкривається і за номером (t.me/+380…), якщо окремого посилання нема
+  const tgPhone = phone ? phone.replace(/[^\d+]/g, "") : "";
+  const tg = firstLink(d, biz, "telegram") ?? (/^\+?\d{10,13}$/.test(tgPhone) ? `https://t.me/${tgPhone.startsWith("+") ? tgPhone : "+" + tgPhone}` : undefined);
   const where = [biz.address, biz.address?.includes(biz.city) ? "" : biz.city].filter(Boolean).join(", ");
   const route = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${biz.name}, ${where || biz.city}`)}`;
   const services = servicesOf(biz.niche);
