@@ -40,7 +40,7 @@ const CSS = `:root{--ink:#18202c;--mut:#5b6474;--bg:#f3f5f8;--acc:#0b6bcb}
 *{box-sizing:border-box}body{margin:0;font:17px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:var(--ink);background:var(--bg)}
 a{color:var(--acc)}
 .top{background:#0a4f96;color:#fff}.top .w{display:flex;gap:16px;align-items:center;padding:12px 16px;flex-wrap:wrap}
-.top a{color:#fff;text-decoration:none;opacity:.9;font-size:15px}.top .logo{font-weight:800;font-size:20px;opacity:1;margin-right:auto}
+.top a{color:#fff;text-decoration:none;opacity:.9;font-size:15px}.top .logo{font-weight:800;font-size:20px;opacity:1;margin-right:auto}.top .logo small{font-size:11px;font-weight:600;letter-spacing:1.5px;opacity:.75;margin-left:4px}
 header.hero{background:linear-gradient(135deg,#0b6bcb,#0a4f96);color:#fff;padding:36px 20px 40px}
 .w{max-width:720px;margin:0 auto}
 h1{font-size:30px;line-height:1.2;margin:0 0 14px}header.hero p{opacity:.92;margin:0}
@@ -63,15 +63,15 @@ export function layout(title: string, body: string, op: SiteOp, opts: { descript
   return `<!doctype html><html lang="uk"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)}</title>${opts.description ? `<meta name="description" content="${esc(opts.description)}">` : ""}
-<meta property="og:title" content="${esc(title)}"><meta property="og:site_name" content="Одразу">
+<meta property="og:title" content="${esc(title)}"><meta property="og:site_name" content="Одразу — ODRAZU">
 <style>${CSS}</style></head><body>
-<nav class="top"><div class="w"><a class="logo" href="/">Одразу</a><a href="/about">Про нас</a><a href="/contacts">Контакти</a></div></nav>
+<nav class="top"><div class="w"><a class="logo" href="/">Одразу <small>ODRAZU</small></a><a href="/about">Про нас</a><a href="/contacts">Контакти</a></div></nav>
 ${opts.hero ?? ""}
 <main style="padding:0 16px">${body}</main>
 <footer><div class="w">
 <p class="links"><a href="/about">Про нас</a><a href="/contacts">Контакти</a><a href="/terms">Умови використання</a><a href="/privacy">Конфіденційність</a><a href="/refund">Повернення коштів</a></p>
 ${contacts ? `<p>${contacts}</p>` : ""}
-<p>© ${new Date().getUTCFullYear()} Одразу · ${esc(t("contacts.fop"))}</p>
+<p>© ${new Date().getUTCFullYear()} Одразу (ODRAZU) · ${esc(t("contacts.fop"))}</p>
 </div></footer>
 </body></html>`;
 }
