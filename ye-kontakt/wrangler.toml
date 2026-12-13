@@ -47,7 +47,7 @@ dead_letter_queue = "ye-kontakt-dlq"
 # Хто стоїть за сервісом — показується у звітах і листах (вимога закону про комерційні повідомлення)
 [vars]
 OPERATOR_NAME = "ФОП Стукалов Віктор"
-OPERATOR_EMAIL = "hello@byp.me"
+OPERATOR_EMAIL = "hello@odrazu.com.ua"
 PUBLIC_BASE_URL = "https://odrazu.com.ua"
 PUBLIC_PHONE = "+380443002517"
 TG_BOT_USERNAME = "odrazu_bot"
